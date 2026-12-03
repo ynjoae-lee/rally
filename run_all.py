@@ -1,0 +1,174 @@
+"""
+Rally 데이터 파이프라인 한 번에 실행하기
+
+  python3 run_all.py
+
+하는 일
+  1) data/ 의 CSV를 새 DB(rally_pipeline.db)에 불러온다   ← 기존 rally.db는 건드리지 않음
+  2) sql/ 파일을 '정해진 순서'대로 실행한다 (12 → 17처럼 순서가 중요한 것까지 고정)
+  3) 분석 결과(SELECT)를 results/ 에 CSV로 저장한다
+     - 뉴스 제목·브리핑 문장이 들어간 결과는 공개하지 않으므로 저장하지 않음
+  4) 핵심 숫자가 지금까지 확인한 값과 같은지 검증한다 (다르면 표시)
+
+수집(API 호출)은 키가 필요해서 여기서 하지 않는다:
+  fetch_dart.py, scripts/fetch_ecos.py, KRX·FRED·BigKinds 다운로드 → data/ 에 저장한 뒤 실행
+표준 라이브러리만 사용 (pip 설치 필요 없음)
+"""
+import csv
+import os
+import sqlite3
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+DB = os.path.join(ROOT, "rally_pipeline.db")
+RESULTS = os.path.join(ROOT, "results")
+
+# 1) 불러올 CSV: (테이블 이름, 파일 경로)
+IMPORTS = [
+    ("dart_raw",      "data/raw/dart_disclosures_raw.csv"),
+    ("krx_prices",    "data/krx_prices.csv"),
+    ("news_raw",      "data/raw/news_raw.csv"),
+    ("kospi_daily",   "data/raw/kospi_daily.csv"),
+    ("investor_flow", "data/raw/investor_flow.csv"),
+    ("fred_nasdaq",   "data/raw/NASDAQCOM.csv"),
+    ("fred_sp500",    "data/raw/SP500.csv"),
+    ("fred_usdkrw",   "data/raw/DEXKOUS.csv"),
+    ("ecos_keystats", "data/raw/ecos_keystats.csv"),
+]
+
+# 2) 실행 순서 (앞 파일이 만든 표를 뒤 파일이 읽음)
+ORDER = [
+    "01_explore_titles.sql",         # 탐색
+    "02_tag_types.sql",              # 16개 유형 분류 → dart_tagged
+    "03_check_unclassified.sql",     # 미분류 점검
+    "04_check_amendments.sql",       # 정정본 원본 확인
+    "05_build_clean.sql",            # 정제 → dart_clean
+    "06_event_day.sql",              # 공시 → 거래일
+    "07_event_firm_day.sql",         # 회사 × 거래일
+    "08_price_feat.sql",             # 평소 대비 거래대금 배수
+    "09_spike_threshold.sql",        # 급증 기준(2배)
+    "10_event_vs_nonevent.sql",      # 공시일 vs 비공시일
+    "11_personalization_tables.sql", # 사용자·관심 종목·용어 사전
+    "14_news.sql",                   # 뉴스 → 종목 연결·순위   (12가 읽음)
+    "15_market.sql",                 # 코스피·외국인            (12가 읽음)
+    "16_overseas.sql",               # 간밤 미국·환율           (17이 읽음)
+    "12_briefing_candidates.sql",    # 후보 표 새로 만들기
+    "17_short_items.sql",            # 후보 표에 짧은 콘텐츠 덧붙이기 (반드시 12 다음)
+    "13_schedule.sql",               # 편성: 넘치면 멈춤
+    "18_schedule_skip.sql",          # 편성: 넘치면 건너뜀
+]
+
+# 3) 공개하지 않을 열 (뉴스 제목·브리핑 문장)
+PRIVATE_COLUMNS = {"title", "문장"}
+
+# 4) 검증: (설명, 쿼리, 기대값)
+CHECKS = [
+    ("공시 원본 건수",            "SELECT COUNT(*) FROM dart_raw", 5368),
+    ("정제 후 공시",              "SELECT COUNT(*) FROM dart_clean", 403),
+    ("공시 있는 회사×거래일",      "SELECT COUNT(*) FROM event_firm_day", 237),
+    ("시세 행 수",                "SELECT COUNT(*) FROM krx_prices", 1578),
+    ("분석 가능 거래일",           "SELECT COUNT(*) FROM price_feat WHERE n_prev = 20", 1518),
+    ("거래대금 급증일(2배 이상)",   "SELECT COUNT(*) FROM price_feat WHERE n_prev = 20 AND trade_value / avg20 >= 2", 74),
+    ("뉴스(분석제외 뺀 것)",        "SELECT COUNT(*) FROM news_raw", 2483),
+    ("미국 장 ↔ 한국 거래일 연결",  "SELECT COUNT(*) FROM us_overnight", 510),
+    ("짧은 콘텐츠(1인 기준)",       "SELECT COUNT(*) FROM short_items", 12),
+]
+
+
+def import_csv(con, table, path):
+    full = os.path.join(ROOT, path)
+    if not os.path.exists(full):
+        sys.exit(f"[중단] 파일이 없어요: {path}")
+    with open(full, newline="", encoding="utf-8-sig") as f:
+        rows = list(csv.reader(f))
+    header, body = rows[0], rows[1:]
+    con.execute(f'DROP TABLE IF EXISTS "{table}"')
+    con.execute(f'CREATE TABLE "{table}" (' + ", ".join(f'"{h}" TEXT' for h in header) + ")")
+    # DB Browser처럼 빈 칸은 NULL로 (예: DART rm 열)
+    body = [[v if v != "" else None for v in r] for r in body]
+    con.executemany(f'INSERT INTO "{table}" VALUES ({",".join("?" * len(header))})', body)
+    return len(body)
+
+
+def statements(sql_text):
+    """세미콜론으로 끝나는 완전한 문장 단위로 자르기 (문자열 안의 ; 는 무시)"""
+    buf = ""
+    for line in sql_text.splitlines(keepends=True):
+        buf += line
+        if sqlite3.complete_statement(buf):
+            yield buf
+            buf = ""
+    if buf.strip() and not all(l.strip().startswith("--") or not l.strip() for l in buf.splitlines()):
+        yield buf
+
+
+def first_keyword(stmt):
+    for line in stmt.splitlines():
+        s = line.strip()
+        if s and not s.startswith("--"):
+            return s.split()[0].upper()
+    return ""
+
+
+def run_file(con, name):
+    text = open(os.path.join(ROOT, "sql", name), encoding="utf-8").read()
+    stem = name[:-4]
+    n_select = 0
+    saved, hidden = [], 0
+    for stmt in statements(text):
+        kw = first_keyword(stmt)
+        if not kw:
+            continue
+        cur = con.execute(stmt)
+        if kw in ("SELECT", "WITH") and cur.description:
+            n_select += 1
+            cols = [d[0] for d in cur.description]
+            rows = cur.fetchall()
+            if PRIVATE_COLUMNS & set(cols):
+                hidden += 1
+                continue
+            out = os.path.join(RESULTS, f"{stem}_{n_select}.csv")
+            with open(out, "w", newline="", encoding="utf-8-sig") as f:
+                w = csv.writer(f)
+                w.writerow(cols)
+                w.writerows(rows)
+            saved.append(os.path.basename(out))
+    con.commit()
+    return saved, hidden
+
+
+def main():
+    t0 = time.time()
+    os.makedirs(RESULTS, exist_ok=True)
+    if os.path.exists(DB):
+        os.remove(DB)
+    con = sqlite3.connect(DB)
+
+    print("1) CSV 불러오기")
+    for table, path in IMPORTS:
+        print(f"   {table:<14} {import_csv(con, table, path):>6,}행  ← {path}")
+    con.commit()
+
+    print("2) SQL 실행 + 3) 결과 저장")
+    for name in ORDER:
+        saved, hidden = run_file(con, name)
+        note = f"결과 {len(saved)}개 저장" + (f", 비공개 {hidden}개 생략" if hidden else "")
+        print(f"   {name:<32} {note}")
+
+    print("4) 검증")
+    ok = True
+    for label, q, expected in CHECKS:
+        got = con.execute(q).fetchone()[0]
+        mark = "OK " if got == expected else "다름"
+        ok &= got == expected
+        print(f"   [{mark}] {label}: {got:,} (기대 {expected:,})")
+
+    con.close()
+    print(f"\n완료 ({time.time() - t0:.1f}초) → {os.path.basename(DB)}, results/")
+    if not ok:
+        print("검증 값이 다른 항목이 있어요. 데이터 파일이 바뀌었는지 확인하세요.")
+
+
+if __name__ == "__main__":
+    main()
