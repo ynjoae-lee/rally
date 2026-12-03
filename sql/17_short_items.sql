@@ -53,12 +53,12 @@ INSERT INTO ecos_pick VALUES
  ('금',                                  '국제 금 가격',              1,      '달러(온스당)', 0, ''),
  ('합계출산율',                           '합계출산율',                1,      '명',          3, '');
 
--- 17-3. 미래 데이터 막기: 브리핑 기준일(2026-11-30) 아침에 알 수 있었던 값만 사용
+-- 17-3. 미래 데이터 막기: 브리핑 기준일(brief_params) 다음 날 아침에 알 수 있었던 값만 사용
 --       ECOS 100대 지표는 '수집한 날의 최신값'이라 12월 값이 섞여 있음 → 기간이 기준일 전에 끝난 것만
 --       (월·분기 통계는 발표가 늦어 실제로는 더 보수적이어야 함 → 한계로 기록)
 DROP TABLE IF EXISTS short_items;
 CREATE TABLE short_items AS
-WITH base AS (SELECT '2026-11-30' AS 기준일)
+WITH base AS (SELECT 기준일 FROM brief_params)
 -- ① 오늘의 지표 (ECOS)
 SELECT 5 AS 코너순서, '오늘의 지표' AS 코너,
        printf('%s, %s %s%s입니다.%s',
@@ -81,13 +81,17 @@ CROSS JOIN base b
 WHERE e.기간종료일 < b.기준일
 
 UNION ALL
--- ② 간밤 해외: 기준일 아침 직전 미국 장
+-- ② 간밤 해외: 브리핑 아침 직전에 끝난 미국 장 = 기준일(한국 날짜) 당일 밤 미국 장
+--    (v1은 kr_date = 기준일로 연결해 한 세션 늦은 값을 읽던 오류 → 수정)
+--    월요일 아침(기준일 금요일)이면 미국 금요일 장
 SELECT 2, '간밤 해외',
        printf('간밤 뉴욕증시(%s), 나스닥 %+.2f%%, S&P500 %+.2f%%로 마감했습니다.',
               strftime('%m/%d', u.us_date), u.nasdaq_chg, u.sp500_chg),
-       60 + CASE WHEN u.나스닥_10분위 = 10 THEN 20 ELSE 0 END,
+       60 + CASE WHEN ABS(u.nasdaq_chg) >= (SELECT MIN(ABS(nasdaq_chg)) FROM us_overnight WHERE 나스닥_10분위 = 10)
+                 THEN 20 ELSE 0 END,
        30
-FROM us_overnight u JOIN base b ON u.kr_date = b.기준일
+FROM us_daily u, base b
+WHERE u.us_date = (SELECT MAX(us_date) FROM us_daily, base WHERE us_date <= base.기준일)
 
 UNION ALL
 -- ③ 환율: 기준일 전 가장 최근 값 (FRED 환율은 주 1회 갱신이라 며칠 늦음 → 날짜를 같이 읽어줌)
@@ -96,7 +100,7 @@ SELECT 2, '간밤 해외',
               strftime('%m/%d', f.us_date), f.usdkrw, f.usdkrw_chg),
        30, 30
 FROM fx_daily f, base b
-WHERE f.kr_date = (SELECT MAX(kr_date) FROM fx_daily, base WHERE kr_date <= base.기준일);
+WHERE f.us_date = (SELECT MAX(us_date) FROM fx_daily, base WHERE us_date <= base.기준일);
 
 -- 17-4. 사용자마다 붙여서 후보 표에 추가 (다시 실행해도 중복되지 않게 먼저 지움)
 DELETE FROM briefing_candidates WHERE 코너 IN ('오늘의 지표', '간밤 해외');

@@ -1,5 +1,5 @@
 -- 12. 브리핑 후보 표 만들기 (v2: 뉴스·시장 데이터 추가)
--- 기준: 2026-12-01(화) 아침 출근길 브리핑 → 직전 거래일 2026-11-30 마감 기준
+-- 기준: brief_params.기준일(11번, 기본 2026-11-30) 마감 → 다음 날 아침 출근길 브리핑
 --       공시는 최근 5거래일, 뉴스는 직전 거래일(11/27) 이후 기사
 -- 필요한 표: watchlist, glossary(11번), price_feat(8번), event_day(6번),
 --            news_ranked(14번), kospi_feat·flow_feat(15번)
@@ -17,7 +17,9 @@ DROP TABLE IF EXISTS briefing_candidates;
 
 CREATE TABLE briefing_candidates AS
 WITH
-base AS (SELECT '2026-11-30' AS 기준일),
+base AS (SELECT 기준일,
+                 CASE WHEN strftime('%w', 기준일) = '5' THEN '지난 금요일' ELSE '어제' END AS 그날
+          FROM brief_params),
 users AS (SELECT DISTINCT user_name FROM watchlist),
 recent_filings AS (
     SELECT e.stock_code, e.유형, TRIM(e.report_nm) AS report_nm, e.반영거래일,
@@ -82,17 +84,17 @@ WHERE h.같은기사_순번 = 1
 UNION ALL
 -- ② 시장 동향: 코스피 등락과 거래대금
 SELECT u.user_name, 2, '시장 동향', NULL,
-       printf('코스피는 어제 %+.2f%% 움직여 %,.2f에 마감했습니다. 시장 전체 거래대금은 평소의 %.1f배였습니다.',
-              m.kospi_fluc_rt, m.kospi_close, m.kospi_배수),
+       printf('코스피는 %s %+.2f%% 움직여 %,.2f에 마감했습니다. 시장 전체 거래대금은 평소의 %.1f배였습니다.',
+              base.그날, m.kospi_fluc_rt, m.kospi_close, m.kospi_배수),
        25 + CASE WHEN m.변동_10분위 = 10 THEN 30 WHEN m.변동_10분위 >= 8 THEN 20 ELSE 10 END + 20 + 10,
        60
-FROM users u CROSS JOIN market m
+FROM users u CROSS JOIN market m CROSS JOIN base
 
 UNION ALL
 -- ③ 내 종목: 등락 + 거래대금 배수 + 외국인 순매수
 SELECT w.user_name, 3, '내 종목', w.stock_code,
-       printf('%s, 어제 %+.1f%% 마감. 거래대금은 평소의 %.1f배%s 외국인은 %s억 원 %s했습니다.',
-              w.종목명, s.fluc_rt, s.배수,
+       printf('%s, %s %+.1f%% 마감. 거래대금은 평소의 %.1f배%s 외국인은 %s억 원 %s했습니다.',
+              w.종목명, base.그날, s.fluc_rt, s.배수,
               CASE WHEN s.배수 >= 2   THEN '로 크게 늘었고,'
                    WHEN s.배수 >= 1.7 THEN '로 늘었고,'
                    ELSE '였고,' END,
@@ -101,7 +103,7 @@ SELECT w.user_name, 3, '내 종목', w.stock_code,
        40 + MIN(ABS(s.fluc_rt) * 2, 20) + CASE WHEN s.배수 >= 2 THEN 10 WHEN s.배수 >= 1.7 THEN 5 ELSE 0 END
           + 20 + 10,
        40
-FROM watchlist w JOIN stock_day s ON s.stock_code = w.stock_code
+FROM watchlist w JOIN stock_day s ON s.stock_code = w.stock_code CROSS JOIN base
 
 UNION ALL
 -- ④ 내 종목 공시

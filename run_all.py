@@ -6,6 +6,7 @@ Rally 데이터 파이프라인 한 번에 실행하기
 하는 일
   1) data/ 의 CSV를 새 DB(rally_pipeline.db)에 불러온다   ← 기존 rally.db는 건드리지 않음
   2) sql/ 파일을 '정해진 순서'대로 실행한다 (12 → 17처럼 순서가 중요한 것까지 고정)
+     briefing_scripts/의 LLM 대본도 script_blocks 표로 불러온다
   3) 분석 결과(SELECT)를 results/ 에 CSV로 저장한다
      - 뉴스 제목·브리핑 문장이 들어간 결과는 공개하지 않으므로 저장하지 않음
   4) 핵심 숫자가 지금까지 확인한 값과 같은지 검증한다 (다르면 표시)
@@ -55,12 +56,15 @@ ORDER = [
     "16_overseas.sql",               # 간밤 미국·환율           (17이 읽음)
     "12_briefing_candidates.sql",    # 후보 표 새로 만들기
     "17_short_items.sql",            # 후보 표에 짧은 콘텐츠 덧붙이기 (반드시 12 다음)
+    "19_weekly_recap.sql",           # 기준일이 금요일이면 '지난주 정리' 덧붙이기 (12 다음)
     "13_schedule.sql",               # 편성: 넘치면 멈춤
-    "18_schedule_skip.sql",          # 편성: 넘치면 건너뜀
+    "18_schedule_skip.sql",          # 편성: 넘치면 건너뜀 (30초 조각 방식, 비교용)
+    "20_script_facts.sql",           # 대본 재료표: LLM에게 넘기는 그날의 사실
+    "21_schedule_topics.sql",        # 최종 편성: 주제 + 30초 블록 (대본은 briefing_scripts/)
 ]
 
 # 3) 공개하지 않을 열 (뉴스 제목·브리핑 문장)
-PRIVATE_COLUMNS = {"title", "문장"}
+PRIVATE_COLUMNS = {"title", "문장", "값", "text"}
 
 # 4) 검증: (설명, 쿼리, 기대값)
 CHECKS = [
@@ -73,6 +77,7 @@ CHECKS = [
     ("뉴스(분석제외 뺀 것)",        "SELECT COUNT(*) FROM news_raw", 2483),
     ("미국 장 ↔ 한국 거래일 연결",  "SELECT COUNT(*) FROM us_overnight", 510),
     ("짧은 콘텐츠(1인 기준)",       "SELECT COUNT(*) FROM short_items", 12),
+    ("대본 블록 (5일 × 4주제 × 14)", "SELECT COUNT(*) FROM script_blocks", 280),
 ]
 
 
@@ -89,6 +94,24 @@ def import_csv(con, table, path):
     body = [[v if v != "" else None for v in r] for r in body]
     con.executemany(f'INSERT INTO "{table}" VALUES ({",".join("?" * len(header))})', body)
     return len(body)
+
+
+def load_scripts(con):
+    """LLM이 쓴 대본(briefing_scripts/*.json)을 script_blocks 표로 불러오고, DB Browser용 CSV도 저장"""
+    import glob, json
+    rows = []
+    for f in sorted(glob.glob(os.path.join(ROOT, "briefing_scripts", "*.json"))):
+        d = json.load(open(f, encoding="utf-8"))
+        for b in d["blocks"]:
+            rows.append((d["기준일"], b["topic"], b["seq"], b["title"], b["text"], ",".join(map(str, b["facts"]))))
+    con.execute("DROP TABLE IF EXISTS script_blocks")
+    con.execute("CREATE TABLE script_blocks (기준일 TEXT, topic TEXT, seq INTEGER, title TEXT, text TEXT, facts TEXT)")
+    con.executemany("INSERT INTO script_blocks VALUES (?,?,?,?,?,?)", rows)
+    with open(os.path.join(ROOT, "briefing_scripts", "script_blocks.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["기준일", "topic", "seq", "title", "text", "facts"])
+        w.writerows(rows)
+    return len(rows)
 
 
 def statements(sql_text):
@@ -148,6 +171,7 @@ def main():
     print("1) CSV 불러오기")
     for table, path in IMPORTS:
         print(f"   {table:<14} {import_csv(con, table, path):>6,}행  ← {path}")
+    print(f"   {'script_blocks':<14} {load_scripts(con):>6,}행  ← briefing_scripts/*.json (LLM 대본)")
     con.commit()
 
     print("2) SQL 실행 + 3) 결과 저장")

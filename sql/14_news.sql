@@ -1,6 +1,7 @@
 -- 14. 뉴스 헤드라인 정리: 종목 연결 → 중복 제거 → 브리핑용 순위
 -- 입력: news_raw (빅카인즈 기사 2,483건, scripts/convert_news.py로 변환해 불러온 표)
--- 브리핑 기준: 2026-12-01(화) 아침 → 직전 거래일(11/27) 이후 ~ 기준일(11/30)까지의 기사
+-- 브리핑 기준: brief_params.기준일(11번) → 그 전 거래일 이후 ~ 기준일까지의 기사
+--   예) 기준일 11/30(월) → 11/27(금) 이후 ~ 11/30 기사 (주말 기사 포함)
 
 -- 14-1. 종목별 별칭 표: 기사 제목에서 종목을 찾을 때 쓰는 이름들 ('삼전', '하이닉스'처럼 줄여 쓰는 경우 포함)
 DROP TABLE IF EXISTS stock_alias;
@@ -32,7 +33,7 @@ FROM news_stock
 GROUP BY stock_code, pub_date
 ORDER BY stock_code, pub_date;
 
--- 14-3. 브리핑 창(11/28~11/30) 안에서 종목별 순위 매기기 (ROW_NUMBER: 윈도우 함수)
+-- 14-3. 브리핑 창(전 거래일 다음 날 ~ 기준일) 안에서 종목별 순위 매기기 (ROW_NUMBER: 윈도우 함수)
 --       증권·증시 분류 기사 → 종목 이름이 제목 앞쪽(15자 안)에 나오는 기사 → 최신 기사 순
 DROP TABLE IF EXISTS news_ranked;
 CREATE TABLE news_ranked AS
@@ -45,8 +46,8 @@ SELECT *,
                     같은제목_건수 DESC
        ) AS 순위
 FROM news_stock
-WHERE pub_date >  '2026-11-27'
-  AND pub_date <= '2026-11-30';
+WHERE pub_date >  (SELECT MAX(k.trd_dd) FROM kospi_daily k, brief_params b WHERE k.trd_dd < b.기준일)
+  AND pub_date <= (SELECT 기준일 FROM brief_params);
 
 SELECT stock_code, 순위, pub_date, press, category, 등장위치, title
 FROM news_ranked
