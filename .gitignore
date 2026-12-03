@@ -2,3 +2,4 @@ dart_key.txt
 data/
 *.db
 .DS_Store
+demo/index.html
