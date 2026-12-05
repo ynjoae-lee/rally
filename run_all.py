@@ -36,6 +36,7 @@ IMPORTS = [
     ("fred_sp500",    "data/raw/SP500.csv"),
     ("fred_usdkrw",   "data/raw/DEXKOUS.csv"),
     ("ecos_keystats", "data/raw/ecos_keystats.csv"),
+    ("filing_facts",  "data/filing_facts.csv"),        # 0)에서 공시 원문으로 만든 표
 ]
 
 # 2) 실행 순서 (앞 파일이 만든 표를 뒤 파일이 읽음)
@@ -78,6 +79,7 @@ CHECKS = [
     ("미국 장 ↔ 한국 거래일 연결",  "SELECT COUNT(*) FROM us_overnight", 510),
     ("짧은 콘텐츠(1인 기준)",       "SELECT COUNT(*) FROM short_items", 12),
     ("대본 블록 (5일 × 4주제 × 14)", "SELECT COUNT(*) FROM script_blocks", 280),
+    ("원문에서 핵심값 뽑은 공시",    "SELECT COUNT(DISTINCT rcept_no) FROM filing_facts WHERE 방식 <> '규칙실패'", 257),
 ]
 
 
@@ -167,6 +169,14 @@ def main():
     if os.path.exists(DB):
         os.remove(DB)
     con = sqlite3.connect(DB)
+
+    print("0) 공시 원문 → 핵심 숫자 추출 (data/raw/dart_docs/ 가 있을 때)")
+    if os.path.isdir(os.path.join(ROOT, "data/raw/dart_docs")):
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import extract_filing_facts
+        extract_filing_facts.main()
+    elif not os.path.exists(os.path.join(ROOT, "data/filing_facts.csv")):
+        sys.exit("[중단] 공시 원문이 없어요: python3 scripts/fetch_dart_docs.py 먼저 실행")
 
     print("1) CSV 불러오기")
     for table, path in IMPORTS:
