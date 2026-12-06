@@ -34,7 +34,8 @@ IMPORTS = [
     ("investor_flow", "data/raw/investor_flow.csv"),
     ("fred_nasdaq",   "data/raw/NASDAQCOM.csv"),
     ("fred_sp500",    "data/raw/SP500.csv"),
-    ("fred_usdkrw",   "data/raw/DEXKOUS.csv"),
+    ("fred_usdkrw",   "data/raw/DEXKOUS.csv"),        # 비교용 (16-3b)
+    ("ecos_daily",    "data/raw/ecos_daily.csv"),     # 12단계: 일별 환율·국고채
     ("ecos_keystats", "data/raw/ecos_keystats.csv"),
     ("filing_facts",  "data/filing_facts.csv"),        # 0)에서 공시 원문으로 만든 표
 ]
@@ -77,7 +78,7 @@ CHECKS = [
     ("거래대금 급증일(2배 이상)",   "SELECT COUNT(*) FROM price_feat WHERE n_prev = 20 AND trade_value / avg20 >= 2", 74),
     ("뉴스(분석제외 뺀 것)",        "SELECT COUNT(*) FROM news_raw", 2483),
     ("미국 장 ↔ 한국 거래일 연결",  "SELECT COUNT(*) FROM us_overnight", 510),
-    ("짧은 콘텐츠(1인 기준)",       "SELECT COUNT(*) FROM short_items", 12),
+    ("짧은 콘텐츠(1인 기준)",       "SELECT COUNT(*) FROM short_items", 13),  # 12단계: 국고채 금리 추가
     ("대본 블록 (5일 × 4주제 × 14)", "SELECT COUNT(*) FROM script_blocks", 280),
     ("원문에서 핵심값 뽑은 공시",    "SELECT COUNT(DISTINCT rcept_no) FROM filing_facts WHERE 방식 <> '규칙실패'", 257),
 ]

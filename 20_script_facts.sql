@@ -4,7 +4,7 @@
 -- 형식: (topic, 순서, 항목, 값) 세로로 긴 표 → 그대로 프롬프트에 붙여 넣기 쉬움
 -- topic: 종목코드(기업 꼭지) 또는 'MARKET'(시장 꼭지)
 -- 입력: brief_params(11), price_feat(8), krx_prices, flow_feat·kospi_feat(15), event_day(6),
---       glossary(11), news_ranked(14), us_daily·fx_daily(16), short_items(17)
+--       glossary(11), news_ranked(14), us_daily·kr_rates_daily(16), short_items(17)
 
 DROP TABLE IF EXISTS script_facts;
 CREATE TABLE script_facts AS
