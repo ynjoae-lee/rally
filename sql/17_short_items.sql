@@ -1,6 +1,6 @@
 -- 17. 짧은 콘텐츠(30~45초): 빈 시간을 메울 '작은 짐' 만들기
 -- 입력: ecos_keystats (한국은행 ECOS 100대 통계지표, fetch_ecos.py로 수집, 모두 TEXT)
---       us_overnight, fx_daily (16_overseas.sql에서 생성)
+--       us_daily, kr_rates_daily (16_overseas.sql에서 생성)
 -- 결과: briefing_candidates에 '간밤 해외'(코너 2)·'오늘의 지표'(코너 5) 후보 추가
 -- 12번을 다시 실행하면 briefing_candidates가 새로 만들어지므로, 12번 → 17번 순서로 실행
 
@@ -37,7 +37,6 @@ DROP TABLE IF EXISTS ecos_pick;
 CREATE TABLE ecos_pick (keystat_name TEXT, 읽는_이름 TEXT, 나누기 REAL, 읽는_단위 TEXT, 소수 INTEGER, 덧붙임 TEXT);
 INSERT INTO ecos_pick VALUES
  ('한국은행 기준금리',                     '한국은행 기준금리',          1,      '%',          2, ''),
- ('국고채수익률(3년)',                     '국고채 3년물 금리',          1,      '%',          2, ''),
  ('예금은행 대출금리',                     '은행 평균 대출금리',         1,      '%',          2, ''),
  ('예금은행 수신금리',                     '은행 평균 예금금리',         1,      '%',          2, ''),
  ('가계대출연체율',                        '가계대출 연체율',            1,      '%',          2, ''),
@@ -94,13 +93,29 @@ FROM us_daily u, base b
 WHERE u.us_date = (SELECT MAX(us_date) FROM us_daily, base WHERE us_date <= base.기준일)
 
 UNION ALL
--- ③ 환율: 기준일 전 가장 최근 값 (FRED 환율은 주 1회 갱신이라 며칠 늦음 → 날짜를 같이 읽어줌)
+-- ③ 환율: ECOS 일별 매매기준율, 기준일까지의 가장 최근 값 (12단계에서 FRED 주간 → ECOS 일별)
 SELECT 2, '간밤 해외',
-       printf('원/달러 환율은 %s 기준 %,.2f원, 전일보다 %+.2f원이었습니다.',
-              strftime('%m/%d', f.us_date), f.usdkrw, f.usdkrw_chg),
+       printf('원/달러 환율은 %s 기준 %,.1f원으로, 전 거래일보다 %s',
+              strftime('%m/%d', r.date), r.usdkrw,
+              CASE WHEN r.usdkrw_chg > 0 THEN printf('%.1f원 올랐습니다.', r.usdkrw_chg)
+                   WHEN r.usdkrw_chg < 0 THEN printf('%.1f원 내렸습니다.', -r.usdkrw_chg)
+                   ELSE '변동이 없었습니다.' END),
        30, 30
-FROM fx_daily f, base b
-WHERE f.us_date = (SELECT MAX(us_date) FROM fx_daily, base WHERE us_date <= base.기준일);
+FROM kr_rates_daily r, base b
+WHERE r.date = (SELECT MAX(date) FROM kr_rates_daily, base WHERE date <= base.기준일)
+
+UNION ALL
+-- ④ 국고채 금리: 같은 날 3년·10년물 (bp를 귀로 듣기 쉬운 '%포인트'로)
+SELECT 5, '오늘의 지표',
+       printf('%s 국고채 3년물 금리는 %.2f%%로 전 거래일보다 %s, 10년물은 %.2f%%입니다.',
+              strftime('%m월 %d일', r.date), r.ktb3y,
+              CASE WHEN r.ktb3y_chg_bp > 0 THEN printf('%.2f%%포인트 올랐고', r.ktb3y_chg_bp / 100)
+                   WHEN r.ktb3y_chg_bp < 0 THEN printf('%.2f%%포인트 내렸고', -r.ktb3y_chg_bp / 100)
+                   ELSE '변동이 없었고' END,
+              r.ktb10y),
+       12, 30                                   -- 일별 값이라 '오늘의 지표' 중 가장 최신 → 최고 점수
+FROM kr_rates_daily r, base b
+WHERE r.date = (SELECT MAX(date) FROM kr_rates_daily, base WHERE date <= base.기준일);
 
 -- 17-4. 사용자마다 붙여서 후보 표에 추가 (다시 실행해도 중복되지 않게 먼저 지움)
 DELETE FROM briefing_candidates WHERE 코너 IN ('오늘의 지표', '간밤 해외');

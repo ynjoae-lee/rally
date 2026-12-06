@@ -1,5 +1,6 @@
 -- 16. 간밤 해외 시장: '설명 안 됨' 급증일 중 몇 일이 미국 시장으로 설명되나?
--- 입력: fred_nasdaq (NASDAQCOM), fred_sp500 (SP500), fred_usdkrw (DEXKOUS)
+-- 입력: fred_nasdaq (NASDAQCOM), fred_sp500 (SP500), ecos_daily (한국은행 일별 환율·국고채)
+--       fred_usdkrw (DEXKOUS)는 16-3b 비교용으로만 사용
 --       FRED(미국 세인트루이스 연준)에서 CSV로 수집. 미국 휴장일은 값이 빈칸('')으로 들어 있음
 
 -- 16-1. 정제 + 전일 대비 등락률
@@ -39,21 +40,37 @@ SELECT kr_date, us_date, nasdaq, sp500, nasdaq_chg, sp500_chg,
 FROM latest
 WHERE rn = 1;
 
--- 16-3. 환율: 원/달러 전일 대비 변화 (같은 시차 규칙)
-DROP TABLE IF EXISTS fx_daily;
-CREATE TABLE fx_daily AS
-WITH f AS (
-    SELECT observation_date AS us_date, CAST(DEXKOUS AS REAL) AS usdkrw
-    FROM fred_usdkrw WHERE TRIM(DEXKOUS) NOT IN ('', '.')
-), chg AS (
-    SELECT us_date, usdkrw,
-           ROUND(usdkrw - LAG(usdkrw) OVER (ORDER BY us_date), 2) AS usdkrw_chg
-    FROM f
+-- 16-3. 국내 환율·금리 (12단계: ECOS 일별, scripts/fetch_ecos_daily.py)
+--       처음엔 FRED 환율(DEXKOUS)을 썼지만 주 1회 공개라 브리핑 날 값이 며칠씩 늦었음 → ECOS로 교체
+--       세 지표가 세로로 쌓여 있는 표(series, date, value)를 날짜 한 줄로 펼친 뒤(CASE + MAX),
+--       같은 창(WINDOW)으로 전 거래일 대비 변화를 계산
+DROP TABLE IF EXISTS kr_rates_daily;
+CREATE TABLE kr_rates_daily AS
+WITH p AS (
+    SELECT date,
+           MAX(CASE WHEN series = 'usdkrw' THEN CAST(value AS REAL) END) AS usdkrw,
+           MAX(CASE WHEN series = 'ktb3y'  THEN CAST(value AS REAL) END) AS ktb3y,
+           MAX(CASE WHEN series = 'ktb10y' THEN CAST(value AS REAL) END) AS ktb10y
+    FROM ecos_daily
+    WHERE TRIM(COALESCE(value, '')) <> ''
+    GROUP BY date
 )
-SELECT (SELECT MIN(k.trd_dd) FROM kospi_feat k WHERE k.trd_dd > c.us_date) AS kr_date,
-       c.us_date, c.usdkrw, c.usdkrw_chg
-FROM chg c
-WHERE c.us_date >= '2024-09-01';
+SELECT date,
+       usdkrw, ROUND(usdkrw - LAG(usdkrw) OVER w, 1)          AS usdkrw_chg,
+       ktb3y,  ROUND(100 * (ktb3y  - LAG(ktb3y)  OVER w), 1)  AS ktb3y_chg_bp,   -- bp = 0.01%포인트
+       ktb10y, ROUND(100 * (ktb10y - LAG(ktb10y) OVER w), 1)  AS ktb10y_chg_bp,
+       ROUND(100 * (ktb10y - ktb3y), 1)                       AS 장단기차_bp      -- 10년 - 3년
+FROM p
+WINDOW w AS (ORDER BY date);
+
+-- 16-3b. 왜 바꿨나: 브리핑 기준일마다 '그날 쓸 수 있는 가장 최근 환율'이 며칠 전 값이었나
+--        (FRED는 12/2에 내려받은 파일 기준, ECOS는 12/6에 받은 파일 기준)
+WITH d AS (SELECT trd_dd FROM kospi_feat WHERE trd_dd BETWEEN '2026-11-24' AND '2026-12-04')
+SELECT d.trd_dd AS 기준일,
+       (SELECT MAX(observation_date) FROM fred_usdkrw
+         WHERE TRIM(DEXKOUS) NOT IN ('', '.') AND observation_date <= d.trd_dd) AS FRED_최근값_날짜,
+       (SELECT MAX(date) FROM kr_rates_daily WHERE date <= d.trd_dd)           AS ECOS_최근값_날짜
+FROM d ORDER BY d.trd_dd;
 
 -- 16-4. 15-3 다시 하기: '간밤 미국 급변'(나스닥 변동 상위 10%)을 다섯 번째 설명으로 추가
 WITH spike AS (

@@ -4,7 +4,7 @@
 -- 형식: (topic, 순서, 항목, 값) 세로로 긴 표 → 그대로 프롬프트에 붙여 넣기 쉬움
 -- topic: 종목코드(기업 꼭지) 또는 'MARKET'(시장 꼭지)
 -- 입력: brief_params(11), price_feat(8), krx_prices, flow_feat·kospi_feat(15), event_day(6),
---       glossary(11), news_ranked(14), us_daily·fx_daily(16), short_items(17)
+--       glossary(11), news_ranked(14), us_daily·kr_rates_daily(16), short_items(17)
 
 DROP TABLE IF EXISTS script_facts;
 CREATE TABLE script_facts AS
@@ -85,6 +85,19 @@ SELECT e.stock_code, 30 + ROW_NUMBER() OVER (PARTITION BY e.stock_code ORDER BY 
        '최근 2주 공시 (날짜·유형·제목)', printf('%s · %s · %s', substr(e.반영거래일,6), e.유형, TRIM(e.report_nm))
 FROM event_day e, b
 WHERE e.반영거래일 > date(b.기준일, '-14 days') AND e.반영거래일 <= b.기준일 AND e.유형 NOT LIKE '제외%'
+UNION ALL
+-- 11단계: 공시 원문에서 규칙으로 뽑은 핵심 숫자 (scripts/extract_filing_facts.py → filing_facts)
+--   공시 한 건 = 한 줄 (접수번호 rcept_no로 연결해서 같은 날 같은 제목 공시도 섞이지 않음)
+--   방식이 'LLM필요'인 자유 서술 공시는 본문을 그대로 넘겨 LLM이 요약
+SELECT d.stock_code, 50 + ROW_NUMBER() OVER (PARTITION BY d.stock_code ORDER BY d.공시일 DESC, d.rcept_no),
+       '공시 원문 핵심 (날짜·제목·추출값)',
+       printf('%s · %s · ', substr(d.공시일, 6), TRIM(d.report_nm)) ||
+       (SELECT GROUP_CONCAT(x, ' · ') FROM (
+            SELECT f.항목 || '=' || f.값 AS x FROM filing_facts f
+             WHERE f.rcept_no = d.rcept_no ORDER BY CAST(f.순서 AS INTEGER)))
+FROM dart_clean d, b
+WHERE d.공시일 > date(b.기준일, '-14 days') AND d.공시일 <= b.기준일
+  AND EXISTS (SELECT 1 FROM filing_facts f WHERE f.rcept_no = d.rcept_no)
 UNION ALL
 SELECT DISTINCT e.stock_code, 40, '관련 용어(최근 공시 유형 기준)', g.용어 || ': ' || g.설명
 FROM event_day e JOIN glossary g ON g.유형 = e.유형, b
