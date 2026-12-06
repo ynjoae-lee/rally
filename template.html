@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rally 출근길 브리핑</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=Inter+Tight:wght@300;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday tool, calm in-car display
+   IDEA a morning radio rundown sheet: topics as segments with hanging start times
+   PICTURE the rundown itself, topic headers in their colour, 30-second blocks beneath
+   COLOUR graphite cabin (fixed, both themes), white ink, lime for my stocks, sky market, violet other stocks, grey general
+   TYPE Inter Tight for times + IBM Plex Sans KR
+   LAYOUT controls panel, one-line rundown summary, play button, rundown, arrival card; phone stacks */
+:root{color-scheme:dark;--bg:#0f1316;--panel:#182025;--line:#2a343b;--ink:#f3f6f7;--mute:#9aa8b0;--my:#b8f35a;--mk:#5cc8ff;--ot:#b49cff;--gn:#7d8a92;--hot:#ff6b5b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3.5vw,48px) max(5vw,16px)}
+.wrap{max-width:1000px;margin:0 auto}
+h1{font:600 clamp(30px,4.6vw,44px)/1.05 "Inter Tight","IBM Plex Sans KR",sans-serif;letter-spacing:-.02em;margin:0 0 18px}
+h2{font:600 22px/1.2 "IBM Plex Sans KR",sans-serif;margin:0 0 4px}
+.ctl{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.4fr);gap:16px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.lab{display:block;font-size:13px;color:var(--mute);margin-bottom:8px}
+.chips,.pre{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;color:inherit;cursor:pointer}
+.chip,.pre button{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:transparent;font-size:15px;white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--my);border-color:var(--my);color:#11170a;font-weight:700}
+.day[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.pre button{min-height:36px;padding:0 11px;font-size:14px;color:var(--mute)}
+.pre button[aria-pressed=true]{color:var(--ink);border-color:var(--ink)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--mk);outline-offset:2px}
+.mins{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.mins output{font:300 32px/1 "Inter Tight",sans-serif;white-space:nowrap;min-width:3.4em}
+input[type=range]{flex:1;accent-color:var(--mk);height:44px}
+.sum{display:flex;flex-wrap:wrap;gap:6px 18px;margin:20px 0 0;font-size:15px;color:var(--mute)}
+.sum span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;background:var(--k)}
+.sum b{color:var(--ink);font-weight:500}
+.play{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0 8px}
+.pbtn{min-height:48px;padding:0 22px;border-radius:999px;border:0;background:var(--mk);color:#06141c;font-weight:700;font-size:16px}
+.pbtn.stop{background:var(--hot);color:#1d0805}
+.note{font-size:13px;color:var(--mute)}
+.topic{margin-top:26px}
+.th{display:flex;align-items:baseline;gap:12px;border-bottom:2px solid var(--k);padding-bottom:6px}
+.th h3{margin:0;font-size:19px;color:var(--k)}
+.th span{font-size:14px;color:var(--mute);white-space:nowrap}
+.q{list-style:none;margin:0;padding:0}
+.q li{display:grid;grid-template-columns:4.2em minmax(0,1fr) auto;gap:0 14px;padding:12px 0;border-bottom:1px solid var(--line);align-items:start}
+.q li.now{background:linear-gradient(90deg,rgba(92,200,255,.13),transparent)}
+.t{font:600 17px/1.5 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--mute)}
+.bt{font-size:13px;font-weight:700;color:var(--k)}
+.heart{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:transparent;font-size:14px;color:var(--mute);white-space:nowrap}
+.heart[aria-pressed=true]{border-color:var(--hot);color:var(--hot);font-weight:700}
+.arrive{margin-top:34px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.arrive .note{margin:0 0 14px}
+.card{background:#fbfcfc;color:#13191c;border-radius:16px;padding:16px 18px;max-width:600px}
+.card h3{margin:0 0 4px;font-size:17px}
+.card .meta{font-size:13px;color:#5c6a72;margin-bottom:8px}
+.card ul{margin:0;padding:0;list-style:none}
+.card li{padding:10px 0;border-top:1px solid #e2e7ea;font-size:15px}
+.card li b{display:block;font-size:13px;color:#46535a}
+.card a{color:#0b6db0;font-weight:500;text-decoration:none;display:block;margin-top:4px;font-size:14px}
+.copy{margin-top:12px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:transparent}
+.src{font-size:13px;color:var(--mute);margin-top:26px}
+.src a{color:var(--mk)}
+@media(max-width:860px){.ctl{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.q li{grid-template-columns:3.4em minmax(0,1fr)}.q li .heart{grid-column:2;justify-self:start;margin-top:6px}}
+</style>
+</head>
+<body>
+<div class="band"><div class="wrap">
+<h1>Rally 출근길 브리핑</h1>
+
+<div class="ctl">
+  <div><span class="lab">브리핑 날짜 (아침)</span><div class="chips" id="days"></div></div>
+  <div><span class="lab">관심 종목</span><div class="chips" id="chips"></div></div>
+  <div>
+    <label class="lab" for="min">출퇴근 시간</label>
+    <div class="mins"><input type="range" id="min" min="10" max="90" step="1" value="20"><output id="minv">20분</output></div>
+    <div class="pre" id="pre"></div>
+  </div>
+</div>
+
+<div class="sum" id="sum"></div>
+<div class="play">
+  <button type="button" class="pbtn" id="pbtn">▶ 브리핑 듣기</button>
+  <span class="note" id="pnote">마음에 드는 대목에 ♡를 누르면 도착 후 요약에 담깁니다.</span>
+</div>
+
+<div id="run"></div>
+
+<section class="arrive">
+  <h2>도착 후 받는 요약</h2>
+  <p class="note">실서비스에서는 도착하면 카카오톡이나 메일로 보내는 메시지예요. ♡한 대목이 없으면 관심 종목별 첫 소식을 담습니다.</p>
+  <div class="card" id="card"></div>
+  <button type="button" class="copy" id="copy">메시지 복사</button>
+</section>
+
+<p class="src">대본은 수집한 공시·시세·수급·뉴스 제목·지표를 재료로 LLM이 30초 블록 단위로 썼고(숫자는 데이터 그대로, 원인은 출처를 밝혀서만), 편성은 관심 기업 3분씩 → 시장 3분 → 관심 기업 7분까지 → 시장 7분까지 → 다른 종목 → 일반 브리핑 순서로 SQL 규칙(sql/21)과 같게 계산합니다. ‘일반 경제 브리핑’은 실서비스에서 제휴 콘텐츠가 들어갈 자리입니다. 코드: <a href="https://github.com/ynjoae-lee/rally">github.com/ynjoae-lee/rally</a></p>
+</div></div>
+
+<script>
+{
+const DATA = __DATA__;
+const CODES = ["005930","000660","005380"];
+const PRESETS = [10,15,20,30,45,60,90];
+const st = {d: DATA.dates.length - 1, sel: new Set(CODES), min: 20, liked: new Map()};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const mmss = s => `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`;
+const nm = t => t === "MARKET" ? "시장 브리핑" : t === "GENERAL" ? "일반 경제 브리핑" : DATA.names[t];
+
+/* sql/21_schedule_topics.sql과 같은 규칙. 숫자와 우선순위는 설정 표(brief_params, brief_stages)에서 */
+const CFG = DATA.cfg;
+const STAGE = {}; for (const [n, g, part] of DATA.stages) STAGE[`${g}|${part}`] = n;
+function schedule(day, sel, min){
+  const firms = CODES.filter(c => day.topics[c]).map(c => ({c, my: sel.has(c), a: Math.abs(day.fluc[c] ?? 0)}))
+    .sort((x,y) => (y.my - x.my) || (y.a - x.a));
+  const rank = {}; let i = 0, j = 0;
+  for (const f of firms) rank[f.c] = f.my ? ++i : 100 + (++j);
+  rank.MARKET = 90; rank.GENERAL = 999;
+  const blocks = [];
+  const add = (topic, group, list) => list.slice(0, CFG.주제_최대블록).forEach((b,k) => blocks.push({topic, group, seq:k+1, title:b[0], text:b[1]}));
+  for (const f of firms) add(f.c, f.my ? "관심" : "다른", day.topics[f.c]);
+  add("MARKET", "시장", day.topics.MARKET);
+  for (let k = 1; k <= CFG.일반_최대블록; k++) blocks.push({topic:"GENERAL", group:"일반", seq:k, title:"일반 경제 브리핑", text:"(제휴 콘텐츠 자리)"});
+  const unitOf = b => b.seq <= CFG.주제_최소블록 ? 0 : b.seq;
+  const units = new Map();
+  for (const b of blocks){
+    const k = `${b.topic}|${unitOf(b)}`;
+    if (!units.has(k)) units.set(k, {topic:b.topic, ub:unitOf(b), stage:STAGE[`${b.group}|${unitOf(b) ? "늘리기" : "최소"}`], sec:0});
+    units.get(k).sec += CFG.블록_초;
+  }
+  const order = [...units.values()].sort((x,y) => x.stage - y.stage || x.ub - y.ub || rank[x.topic] - rank[y.topic]);
+  const lim = min*60 - CFG.도착여유_초; let used = 0; const take = new Set();
+  for (const u of order) if (used + u.sec <= lim){ used += u.sec; take.add(`${u.topic}|${u.ub}`); }
+  const picked = blocks.filter(b => take.has(`${b.topic}|${unitOf(b)}`))
+    .sort((x,y) => rank[x.topic] - rank[y.topic] || x.seq - y.seq);
+  return {picked, used: used + CFG.도착여유_초, rank};
+}
+
+$("days").innerHTML = DATA.dates.map((d,i) => `<button type="button" class="chip day" data-d="${i}" aria-pressed="false">${esc(d.label)}</button>`).join("");
+$("chips").innerHTML = CODES.map(c => `<button type="button" class="chip" data-c="${c}" aria-pressed="true">${esc(DATA.names[c])}</button>`).join("");
+$("pre").innerHTML = PRESETS.map(m => `<button type="button" data-p="${m}" aria-pressed="false">${m}분</button>`).join("");
+
+let plan = null, queue = [];
+const colorOf = t => t === "MARKET" ? "var(--mk)" : t === "GENERAL" ? "var(--gn)" : st.sel.has(t) ? "var(--my)" : "var(--ot)";
+
+function render(){
+  stopTalk();
+  const day = DATA.dates[st.d];
+  plan = schedule(day, st.sel, st.min);
+  $("minv").textContent = st.min + "분"; $("min").value = st.min;
+  for (const b of $("days").children) b.setAttribute("aria-pressed", +b.dataset.d === st.d);
+  for (const b of $("pre").children) b.setAttribute("aria-pressed", +b.dataset.p === st.min);
+  for (const b of $("chips").children) b.setAttribute("aria-pressed", st.sel.has(b.dataset.c));
+  // 주제별로 묶기
+  const groups = [];
+  for (const b of plan.picked){
+    const g = groups[groups.length-1];
+    if (g && g.topic === b.topic) g.items.push(b); else groups.push({topic:b.topic, items:[b]});
+  }
+  const dur = g => g.items.length * CFG.블록_초;
+  $("sum").innerHTML = groups.map(g => `<span style="--k:${colorOf(g.topic)}"><b>${esc(nm(g.topic))}</b> ${mmss(dur(g))}</span>`).join("")
+    + `<span style="--k:transparent">도착 ${st.min * 60 - plan.used}초 전 종료</span>`;
+  let t = CFG.도착여유_초; queue = [];
+  $("run").innerHTML = groups.map(g => {
+    const start = t; t += dur(g);
+    let rows;
+    if (g.topic === "GENERAL"){
+      queue.push({id:`g${queue.length}`, say:`이어서 일반 경제 브리핑입니다. 이 자리는 실서비스에서 제휴 콘텐츠로 ${Math.round(dur(g)/60)}분 동안 채워집니다.`});
+      rows = `<li id="${queue[queue.length-1].id}"><span class="t">${mmss(start)}</span><div><div class="bt">${dur(g)/60}분</div><div>실서비스에서 제휴 경제 콘텐츠가 들어갈 자리입니다.</div></div></li>`;
+    } else {
+      let tt = start;
+      rows = g.items.map(b => {
+        const id = `b${queue.length}`, key = `${b.topic}|${b.seq}`;
+        queue.push({id, say:b.text});
+        const r = `<li id="${id}"><span class="t">${mmss(tt)}</span><div><div class="bt">${esc(b.title)}</div><div>${esc(b.text)}</div></div><button type="button" class="heart" data-k="${esc(key)}" aria-pressed="${st.liked.has(key)}">♡</button></li>`;
+        tt += CFG.블록_초; return r;
+      }).join("");
+    }
+    return `<section class="topic" style="--k:${colorOf(g.topic)}"><div class="th"><h3>${esc(nm(g.topic))}</h3><span>${mmss(start)}부터 · ${mmss(dur(g))}${g.topic !== "GENERAL" && g.topic !== "MARKET" && !st.sel.has(g.topic) ? " · 관심 종목 외" : ""}</span></div><ol class="q">${rows}</ol></section>`;
+  }).join("");
+  renderCard();
+}
+
+/* 도착 요약 */
+let msg = "";
+function renderCard(){
+  const day = DATA.dates[st.d];
+  let items = [...st.liked.values()];
+  const auto = items.length === 0;
+  if (auto) items = CODES.filter(c => st.sel.has(c)).map(c => plan.picked.find(b => b.topic === c)).filter(Boolean);
+  const lines = [`[Rally] ${day.label} 출근길 브리핑 요약`];
+  const li = items.map(b => {
+    const links = (day.links && day.links[b.topic]) || [];
+    lines.push(`· ${nm(b.topic)} | ${b.title}\n  ${b.text}` + links.map(l => `\n  ${l.p}: ${l.u}`).join(""));
+    return `<li><b>${esc(nm(b.topic))} · ${esc(b.title)}</b>${esc(b.text)}${links.map(l => `<a href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.p)} · ${esc(l.t)}</a>`).join("")}</li>`;
+  }).join("");
+  msg = lines.join("\n");
+  $("card").innerHTML = `<h3>${esc(day.label)} 출근길 브리핑 요약</h3><div class="meta">${auto ? "관심 종목별 첫 소식" : `♡한 대목 ${items.length}개`}${DATA.public ? "" : " · 관련 기사 원문 링크"}</div><ul>${li || "<li>담긴 대목이 없어요.</li>"}</ul>`;
+}
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(msg); $("copy").textContent = "복사했어요"; }
+  catch(e){ $("copy").textContent = "복사할 수 없는 환경이에요"; }
+  setTimeout(() => $("copy").textContent = "메시지 복사", 1800);
+});
+
+$("days").addEventListener("click", e => { const b = e.target.closest(".day"); if (b){ st.d = +b.dataset.d; st.liked.clear(); render(); } });
+$("chips").addEventListener("click", e => {
+  const b = e.target.closest(".chip"); if (!b || b.classList.contains("day")) return;
+  const c = b.dataset.c;
+  if (st.sel.has(c)) { if (st.sel.size > 1) st.sel.delete(c); } else st.sel.add(c);
+  render();
+});
+$("min").addEventListener("input", e => { st.min = +e.target.value; render(); });
+$("pre").addEventListener("click", e => { const b = e.target.closest("button"); if (b){ st.min = +b.dataset.p; render(); } });
+$("run").addEventListener("click", e => {
+  const b = e.target.closest(".heart"); if (!b) return;
+  const k = b.dataset.k;
+  if (st.liked.has(k)) st.liked.delete(k);
+  else { const [topic, seq] = k.split("|"); st.liked.set(k, plan.picked.find(x => x.topic === topic && x.seq === +seq)); }
+  b.setAttribute("aria-pressed", st.liked.has(k)); renderCard();
+});
+
+/* 음성 */
+const synth = window.speechSynthesis;
+let talking = false;
+function mark(id){
+  document.querySelectorAll(".q li.now").forEach(x => x.classList.remove("now"));
+  const r = id && $(id); if (r){ r.classList.add("now"); r.scrollIntoView({block:"nearest", behavior:"smooth"}); }
+}
+function stopTalk(){
+  if (synth) synth.cancel();
+  talking = false; mark(null);
+  const b = $("pbtn"); if (b){ b.textContent = "▶ 브리핑 듣기"; b.classList.remove("stop"); }
+}
+function say(text, onend){
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "ko-KR"; u.rate = 1.05;
+  const v = synth.getVoices().find(x => x.lang && x.lang.startsWith("ko")); if (v) u.voice = v;
+  u.onend = onend; u.onerror = onend; synth.speak(u);
+}
+$("pbtn").addEventListener("click", () => {
+  if (!synth){ $("pnote").textContent = "이 브라우저는 음성 읽기를 지원하지 않아요. 대본으로 확인해 주세요."; return; }
+  if (talking){ stopTalk(); return; }
+  talking = true; $("pbtn").textContent = "■ 멈추기"; $("pbtn").classList.add("stop");
+  const names = CODES.filter(c => st.sel.has(c)).map(c => DATA.names[c]).join(", ");
+  let i = -1;
+  const next = () => {
+    if (!talking) return;
+    i++;
+    if (i >= queue.length){ mark(null); say("오늘 브리핑은 여기까지입니다. ♡ 표시한 소식은 도착 후 보내드릴게요.", stopTalk); return; }
+    mark(queue[i].id); say(queue[i].say, next);
+  };
+  say(`좋은 아침입니다. 도착까지 ${st.min}분, ${names} 소식부터 전해드리겠습니다.`, next);
+});
+
+render();
+}
+</script>
+</body>
+</html>
