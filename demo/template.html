@@ -111,7 +111,9 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">"
 const mmss = s => `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`;
 const nm = t => t === "MARKET" ? "시장 브리핑" : t === "GENERAL" ? "일반 경제 브리핑" : DATA.names[t];
 
-/* sql/21_schedule_topics.sql과 같은 규칙 */
+/* sql/21_schedule_topics.sql과 같은 규칙. 숫자와 우선순위는 설정 표(brief_params, brief_stages)에서 */
+const CFG = DATA.cfg;
+const STAGE = {}; for (const [n, g, part] of DATA.stages) STAGE[`${g}|${part}`] = n;
 function schedule(day, sel, min){
   const firms = CODES.filter(c => day.topics[c]).map(c => ({c, my: sel.has(c), a: Math.abs(day.fluc[c] ?? 0)}))
     .sort((x,y) => (y.my - x.my) || (y.a - x.a));
@@ -119,22 +121,23 @@ function schedule(day, sel, min){
   for (const f of firms) rank[f.c] = f.my ? ++i : 100 + (++j);
   rank.MARKET = 90; rank.GENERAL = 999;
   const blocks = [];
-  for (const f of firms) day.topics[f.c].forEach((b,k) => blocks.push({topic:f.c, seq:k+1, title:b[0], text:b[1], my:f.my}));
-  day.topics.MARKET.forEach((b,k) => blocks.push({topic:"MARKET", seq:k+1, title:b[0], text:b[1]}));
-  for (let k = 1; k <= 180; k++) blocks.push({topic:"GENERAL", seq:k, title:"일반 경제 브리핑", text:"(제휴 콘텐츠 자리)"});
-  const stage = b => b.topic === "GENERAL" ? 7 : b.topic === "MARKET" ? (b.seq <= 6 ? 2 : 4) : b.my ? (b.seq <= 6 ? 1 : 3) : (b.seq <= 6 ? 5 : 6);
+  const add = (topic, group, list) => list.slice(0, CFG.주제_최대블록).forEach((b,k) => blocks.push({topic, group, seq:k+1, title:b[0], text:b[1]}));
+  for (const f of firms) add(f.c, f.my ? "관심" : "다른", day.topics[f.c]);
+  add("MARKET", "시장", day.topics.MARKET);
+  for (let k = 1; k <= CFG.일반_최대블록; k++) blocks.push({topic:"GENERAL", group:"일반", seq:k, title:"일반 경제 브리핑", text:"(제휴 콘텐츠 자리)"});
+  const unitOf = b => b.seq <= CFG.주제_최소블록 ? 0 : b.seq;
   const units = new Map();
   for (const b of blocks){
-    const k = `${b.topic}|${b.seq <= 6 ? 0 : b.seq}`;
-    if (!units.has(k)) units.set(k, {topic:b.topic, ub:b.seq <= 6 ? 0 : b.seq, stage:stage(b), sec:0});
-    units.get(k).sec += 30;
+    const k = `${b.topic}|${unitOf(b)}`;
+    if (!units.has(k)) units.set(k, {topic:b.topic, ub:unitOf(b), stage:STAGE[`${b.group}|${unitOf(b) ? "늘리기" : "최소"}`], sec:0});
+    units.get(k).sec += CFG.블록_초;
   }
   const order = [...units.values()].sort((x,y) => x.stage - y.stage || x.ub - y.ub || rank[x.topic] - rank[y.topic]);
-  const lim = min*60 - 45; let used = 0; const take = new Set();
+  const lim = min*60 - CFG.도착여유_초; let used = 0; const take = new Set();
   for (const u of order) if (used + u.sec <= lim){ used += u.sec; take.add(`${u.topic}|${u.ub}`); }
-  const picked = blocks.filter(b => take.has(`${b.topic}|${b.seq <= 6 ? 0 : b.seq}`))
+  const picked = blocks.filter(b => take.has(`${b.topic}|${unitOf(b)}`))
     .sort((x,y) => rank[x.topic] - rank[y.topic] || x.seq - y.seq);
-  return {picked, used: used + 45, rank};
+  return {picked, used: used + CFG.도착여유_초, rank};
 }
 
 $("days").innerHTML = DATA.dates.map((d,i) => `<button type="button" class="chip day" data-d="${i}" aria-pressed="false">${esc(d.label)}</button>`).join("");
@@ -158,10 +161,10 @@ function render(){
     const g = groups[groups.length-1];
     if (g && g.topic === b.topic) g.items.push(b); else groups.push({topic:b.topic, items:[b]});
   }
-  const dur = g => g.items.length * 30;
+  const dur = g => g.items.length * CFG.블록_초;
   $("sum").innerHTML = groups.map(g => `<span style="--k:${colorOf(g.topic)}"><b>${esc(nm(g.topic))}</b> ${mmss(dur(g))}</span>`).join("")
     + `<span style="--k:transparent">도착 ${st.min * 60 - plan.used}초 전 종료</span>`;
-  let t = 45; queue = [];
+  let t = CFG.도착여유_초; queue = [];
   $("run").innerHTML = groups.map(g => {
     const start = t; t += dur(g);
     let rows;
@@ -174,7 +177,7 @@ function render(){
         const id = `b${queue.length}`, key = `${b.topic}|${b.seq}`;
         queue.push({id, say:b.text});
         const r = `<li id="${id}"><span class="t">${mmss(tt)}</span><div><div class="bt">${esc(b.title)}</div><div>${esc(b.text)}</div></div><button type="button" class="heart" data-k="${esc(key)}" aria-pressed="${st.liked.has(key)}">♡</button></li>`;
-        tt += 30; return r;
+        tt += CFG.블록_초; return r;
       }).join("");
     }
     return `<section class="topic" style="--k:${colorOf(g.topic)}"><div class="th"><h3>${esc(nm(g.topic))}</h3><span>${mmss(start)}부터 · ${mmss(dur(g))}${g.topic !== "GENERAL" && g.topic !== "MARKET" && !st.sel.has(g.topic) ? " · 관심 종목 외" : ""}</span></div><ol class="q">${rows}</ol></section>`;
