@@ -38,6 +38,9 @@ IMPORTS = [
     ("ecos_daily",    "data/raw/ecos_daily.csv"),     # 12단계: 일별 환율·국고채
     ("ecos_keystats", "data/raw/ecos_keystats.csv"),
     ("filing_facts",  "data/filing_facts.csv"),        # 0)에서 공시 원문으로 만든 표
+    ("krx_idx_semicon", "data/raw/krx_idx_semicon.csv"),  # 13단계: KRX 반도체 지수 일별
+    ("krx_idx_auto",    "data/raw/krx_idx_auto.csv"),     # 13단계: KRX 자동차 지수 일별
+    ("krx_idx_week",    "data/raw/krx_idx_week_1126.csv"),# 14단계: 11/23~26 업종별 등락률
 ]
 
 # 2) 실행 순서 (앞 파일이 만든 표를 뒤 파일이 읽음)
@@ -62,6 +65,7 @@ ORDER = [
     "13_schedule.sql",               # 편성: 넘치면 멈춤
     "18_schedule_skip.sql",          # 편성: 넘치면 건너뜀 (30초 조각 방식, 비교용)
     "20_script_facts.sql",           # 대본 재료표: LLM에게 넘기는 그날의 사실
+    "22_sector.sql",                 # 업종 주제: 종목 vs 업종, 재료표에 업종 줄 추가 (20 다음, 21 앞)
     "21_schedule_topics.sql",        # 최종 편성: 주제 + 30초 블록 (대본은 briefing_scripts/)
 ]
 
@@ -79,7 +83,7 @@ CHECKS = [
     ("뉴스(분석제외 뺀 것)",        "SELECT COUNT(*) FROM news_raw", 2483),
     ("미국 장 ↔ 한국 거래일 연결",  "SELECT COUNT(*) FROM us_overnight", 510),
     ("짧은 콘텐츠(1인 기준)",       "SELECT COUNT(*) FROM short_items", 13),  # 12단계: 국고채 금리 추가
-    ("대본 블록 (5일 × 4주제 × 14)", "SELECT COUNT(*) FROM script_blocks", 280),
+    ("대본 블록 (5일 × (4주제 × 14 + 2업종 × 7))", "SELECT COUNT(*) FROM script_blocks", 350),
     ("원문에서 핵심값 뽑은 공시",    "SELECT COUNT(DISTINCT rcept_no) FROM filing_facts WHERE 방식 <> '규칙실패'", 257),
 ]
 

@@ -7,7 +7,7 @@
 
 페이지에 들어가는 것
   - 날짜별 대본 블록(briefing_scripts/*.json, LLM 작성)과 기업별 기준일 등락률(편성 순서용)
-  - 편성은 페이지 안에서 sql/21_schedule_topics.sql과 같은 규칙으로 계산
+  - 편성은 페이지 안에서 sql/21_schedule_topics.sql과 같은 규칙으로 계산 (설정값·우선순위도 같은 설정 표에서)
 """
 import datetime
 import json
@@ -59,9 +59,17 @@ def main():
         dates.append({"base": base, "label": f"{m.month}/{m.day}({WEEK[m.weekday()]})",
                       "monday": m.weekday() == 0, "fluc": fluc, "topics": topics, "links": links})
         print(f"  {base} 마감 → {dates[-1]['label']} 아침: 주제 {len(topics)}개, 블록 {len(d['blocks'])}개")
+    # 편성 설정은 SQL과 같은 설정 표에서 가져옴 (페이지에 숫자를 따로 쓰지 않음)
+    cfg = dict(zip(["블록_초", "주제_최소블록", "주제_최대블록", "도착여유_초", "일반_최대블록"],
+                   con.execute("SELECT 블록_초, 주제_최소블록, 주제_최대블록, 도착여유_초, 일반_최대블록 FROM brief_params").fetchone()))
+    stages = [list(r) for r in con.execute("SELECT 단계, 구분, 부분 FROM brief_stages ORDER BY 단계")]
+    sectors = {}   # 업종 주제 ↔ 관심 종목 (sql/22 sector_map)
+    for sec, code in con.execute("SELECT sector, stock_code FROM sector_map ORDER BY sector, stock_code"):
+        sectors.setdefault(sec, []).append(code)
     con.close()
 
-    data = json.dumps({"dates": dates, "names": NAMES, "public": PUBLIC}, ensure_ascii=False, separators=(",", ":"))
+    data = json.dumps({"dates": dates, "names": NAMES, "public": PUBLIC, "cfg": cfg, "stages": stages, "sectors": sectors},
+                      ensure_ascii=False, separators=(",", ":"))
     tpl = open(os.path.join(ROOT, "demo", "template.html"), encoding="utf-8").read()
     out = os.path.join(ROOT, "demo", "index.html")
     open(out, "w", encoding="utf-8").write(tpl.replace("__DATA__", data.replace("</", "<\\/")))
