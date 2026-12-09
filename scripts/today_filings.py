@@ -238,6 +238,9 @@ def main():
                     how = "규칙" if all(facts.get(k) not in (None, "", []) for k in need) else "제목만"
                 except Exception:
                     facts, how = {}, "제목만"
+                if how == "제목만":   # 규칙을 고칠 때 볼 수 있게 Actions 로그에 원문 앞부분과 뽑힌 값 남김
+                    print(f"[원문 앞부분] {rno} {title} 뽑힌 값={facts}")
+                    print("\n".join(L[:90]))
         form = m[0] if m else "기타"
         items.append({"회사": corp, "공시": title, "양식": form, "방식": how, "_f": facts if how == "규칙" else {},
                       "문장": sentence(corp, form, facts if how == "규칙" else {}, title),
