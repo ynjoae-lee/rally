@@ -150,7 +150,7 @@ def main():
 
     key = None
     if not a.offline:
-        key = os.environ.get("DART_API_KEY") or (ROOT / "dart_key.txt").read_text(encoding="utf-8").strip()
+        key = (os.environ.get("DART_API_KEY") or (ROOT / "dart_key.txt").read_text(encoding="utf-8")).strip()   # 붙여넣을 때 섞인 공백·줄바꿈 제거
     rows = offline_filings(a.date) if a.offline else list_filings(key, a.date)
     rows = [r for r in rows if not any(s in r[2].replace(" ", "") for s in SKIP)]
 
