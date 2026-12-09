@@ -92,6 +92,14 @@ def eok_text(t):
     return re.sub(r"(\d[\d,]*)억 원", lambda m: eok(float(m[1].replace(",", ""))), t)
 
 
+USE_WORDS = {"타법인 증권 취득자금": "다른 회사 지분을 사는 데 쓸", "시설자금": "시설 투자에 쓸", "운영자금": "운영에 쓸",
+             "채무상환자금": "빚을 갚는 데 쓸", "영업양수자금": "영업을 넘겨받는 데 쓸", "기타자금": "기타 용도의"}
+
+
+def it_corp(items):
+    return items[0]["회사"]
+
+
 def sentence(corp, form, f, title):
     """양식별 문장 템플릿. 숫자는 원문에서 뽑은 값만 쓴다"""
     c = josa(corp)
@@ -145,12 +153,20 @@ def sentence(corp, form, f, title):
         if g("목적"):
             s += f" 목적은 '{g('목적')}'입니다."
         return s
-    if form == "유상증자" and g("신주_보통주_주"):
-        who = f"{c} 종속회사 {g('주체')}가" if g("주체") else josa(corp, "가이")
-        s = f"{who} {g('방식') or ''} 방식으로 새 주식 {won(g('신주_보통주_주'))}주를 발행합니다.".replace("  ", " ")
+    if form == "유상증자" and (g("신주_보통주_주") or g("조달목적")):
+        who = f"{corp}의 종속회사 {g('주체')}가" if g("주체") else josa(corp, "가이")
+        how = (g("방식") or "").removesuffix("증자")
+        if g("신주_보통주_주"):
+            s = f"{who} {how} 방식으로 새 주식 {won(g('신주_보통주_주'))}주를 발행합니다.".replace("  ", " ")
+        else:
+            s = f"{who} {how} 방식으로 유상증자를 합니다.".replace("  ", " ")
         if g("조달목적"):
-            s += f" 모으는 돈은 {eok_text(g('조달목적'))}이고"
-            s += f", 납입일은 {md(g('납입일'))}입니다." if g("납입일") else "입니다."
+            use = eok_text(g("조달목적"))
+            for k, v in USE_WORDS.items():
+                use = use.replace(k, v)
+            s += f" 모으는 돈은 {use}입니다."
+        if g("납입일"):
+            s += f" 납입일은 {md(g('납입일'))}입니다."
         return s
     if form == "시설투자" and g("투자금액_억원"):
         s = f"{c} {g('대상') or '신규 시설'}에 {eok(g('투자금액_억원'))}을 투자합니다."
@@ -257,12 +273,22 @@ def main():
                 names.setdefault(n.replace(" (예정)", ""), set()).add(k)
     for n, ks in names.items():
         if len(ks) >= 2:
-            ks = sorted(ks)
-            items = [items[k] for k in ks] + [it for k, it in enumerate(items) if k not in ks]   # 관련 공시를 앞으로
+            # 읽는 순서: 모회사의 출자(대상=n) → n의 증자(주체=n) → n이 하는 인수(주체=n) → 나머지
+            def step(it):
+                f = it["_f"]
+                return (0 if f.get("대상") == n else 1 if it["양식"] == "유상증자" else 2)
+            rel = sorted((items[k] for k in ks), key=step)
+            items = rel + [it for k, it in enumerate(items) if k not in ks]   # 관련 공시를 앞으로
             link_note = f"이 가운데 {len(ks)}건은 모두 {n}와 관련된 공시라 이어서 전해드립니다."
-            acq = next((it for it in items[:len(ks)] if it["양식"] == "타법인취득"), None)
-            rig = next((it for it in items[:len(ks)] if it["양식"] == "유상증자"), None)
-            if acq and rig:
+            acq = next((it for it in rel if it["양식"] == "타법인취득" and it["_f"].get("대상") == n), None)
+            rig = next((it for it in rel if it["양식"] == "유상증자"), None)
+            buy = next((it for it in rel if it["양식"] == "타법인취득" and it["_f"].get("주체") == n), None)
+            if acq and rig and buy:
+                link_note = f"이 가운데 {len(ks)}건은 한 거래를 세 단계로 나눠 낸 공시라 순서대로 전해드립니다."
+                rig["문장"] += (f" 앞서 전한 {n} 지분 취득이 바로 이 증자에 돈을 넣는 것이고, "
+                               f"모은 돈은 다음에 전할 {buy['_f'].get('대상')} 인수에 쓰입니다.")
+                buy["문장"] += f" 정리하면 {josa(it_corp(rel), '가이')} 자회사 {josa(n, '를을')} 거쳐 {buy['_f'].get('대상')}를 사들이는 구조입니다."
+            elif acq and rig:
                 rig["문장"] += f" 앞서 전한 {n} 지분 취득은 이 증자에 돈을 넣는 것으로, 모회사가 자회사에 자금을 대는 구조입니다."
             break
     for it in items:
