@@ -118,6 +118,12 @@ FROM k k1, k k6, k k21 WHERE k1.n = 1 AND k6.n = 6 AND k21.n = 21
 UNION ALL
 SELECT 'MARKET', 5, '3개 종목 기준일 외국인 순매수 합계(억 원)', printf('%,d', CAST(SUM(foreign_net)/1e8 AS INTEGER)) FROM fl WHERE n = 1
 UNION ALL
+-- 20단계 자동 검수에서 발견: '전날 1조 5,000억 원 넘게 팔았던 것과 비교하면'의 전날 숫자가 재료표에 없었음 → 최근 5거래일 일별 합계를 재료로
+SELECT 'MARKET', 10, '3개 종목 외국인 순매수 합계 최근 5거래일(억 원, 오래된 순)',
+       (SELECT GROUP_CONCAT(x, ' → ') FROM (
+            SELECT printf('%s %,d', substr(trd_dd, 6), CAST(SUM(foreign_net)/1e8 AS INTEGER)) AS x
+            FROM fl WHERE n <= 5 GROUP BY trd_dd ORDER BY trd_dd))
+UNION ALL
 SELECT 'MARKET', 6 + r, '시장 관련 헤드라인 (언론사·날짜·제목: 출처를 붙여 요약)', x FROM (
     SELECT printf('%s · %s · %s', press, substr(pub_date,6), title) AS x,
            ROW_NUMBER() OVER (ORDER BY MIN(순위), pub_date DESC) AS r

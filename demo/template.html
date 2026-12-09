@@ -65,12 +65,31 @@ input[type=range]{flex:1;accent-color:var(--mk);height:44px}
 .src{font-size:13px;color:var(--mute);margin-top:26px}
 .src a{color:var(--mk)}
 @media(max-width:860px){.ctl{grid-template-columns:minmax(0,1fr)}}
+.today{margin:4px 0 26px;padding:16px 18px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+.today h2{margin:0 0 4px;font-size:17px}
+.today .play{margin:10px 0 6px}
+.today a.get{color:var(--mute);font-size:13px}
+.tq{margin:8px 0 0;padding:0;list-style:none}
+.tq li{padding:9px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.55}
+.tq li b{display:block;font-size:13px;color:var(--mute);font-weight:500}
+.tq li a{color:var(--mk);font-size:13px;margin-left:4px}
+.tq li.now{color:var(--my)}
 @media(max-width:520px){.q li{grid-template-columns:3.4em minmax(0,1fr)}.q li .heart{grid-column:2;justify-self:start;margin-top:6px}}
 </style>
 </head>
 <body>
 <div class="band"><div class="wrap">
 <h1>Rally 출근길 브리핑</h1>
+
+<section class="today" aria-labelledby="th">
+  <h2 id="th">오늘의 공시</h2>
+  <p class="note" id="tnote">불러오는 중…</p>
+  <div class="play">
+    <button type="button" class="pbtn" id="tbtn">▶ 오늘의 공시 듣기</button>
+    <a class="get" id="tget" href="https://github.com/ynjoae-lee/rally/actions/workflows/today_filings.yml" target="_blank" rel="noopener">새로 가져오기 (저장소 주인만 · Run workflow)</a>
+  </div>
+  <ol class="tq" id="tlist"></ol>
+</section>
 
 <div class="ctl">
   <div><span class="lab">브리핑 날짜 (아침)</span><div class="chips" id="days"></div></div>
@@ -97,7 +116,7 @@ input[type=range]{flex:1;accent-color:var(--mk);height:44px}
   <button type="button" class="copy" id="copy">메시지 복사</button>
 </section>
 
-<p class="src">대본은 수집한 공시·시세·수급·뉴스 제목·지표를 재료로 LLM이 30초 블록 단위로 썼고(숫자는 데이터 그대로, 원인은 출처를 밝혀서만), 편성은 (금요일이면 이번 주 업종 성적표 3분 →) 관심 기업 3분씩 → 시장 3분 → 관심 기업 7분까지 → 시장 7분까지 → 관심 종목의 업종 → 다른 종목 → 일반 브리핑 순서로 SQL 규칙(sql/21)과 같게 계산합니다. ‘일반 경제 브리핑’은 실서비스에서 제휴 콘텐츠가 들어갈 자리입니다. 코드: <a href="https://github.com/ynjoae-lee/rally">github.com/ynjoae-lee/rally</a></p>
+<p class="src">대본은 수집한 공시·시세·수급·뉴스 제목·지표를 재료로 LLM이 30초 블록 단위로 썼고(숫자는 데이터 그대로, 원인은 출처를 밝혀서만), ‘오늘의 공시’는 요청할 때만 DART에서 받아 원문 숫자를 규칙으로 문장화합니다. 편성은 (금요일이면 이번 주 업종 성적표 3분 →) 관심 기업 3분씩 → 시장 3분 → 관심 기업 7분까지 → 시장 7분까지 → 관심 종목의 업종 → 다른 종목 → 일반 브리핑 순서로 SQL 규칙(sql/21)과 같게 계산합니다. ‘일반 경제 브리핑’은 실서비스에서 제휴 콘텐츠가 들어갈 자리입니다. 코드: <a href="https://github.com/ynjoae-lee/rally">github.com/ynjoae-lee/rally</a></p>
 </div></div>
 
 <script>
@@ -264,6 +283,8 @@ function stopTalk(){
   if (synth) synth.cancel();
   talking = false; mark(null);
   const b = $("pbtn"); if (b){ b.textContent = "▶ 브리핑 듣기"; b.classList.remove("stop"); }
+  const t = $("tbtn"); if (t){ t.textContent = "▶ 오늘의 공시 듣기"; t.classList.remove("stop"); }
+  document.querySelectorAll("#tlist li.now").forEach(x => x.classList.remove("now"));
 }
 function say(text, onend){
   const u = new SpeechSynthesisUtterance(text);
@@ -287,6 +308,40 @@ $("pbtn").addEventListener("click", () => {
   say(friday ? `좋은 아침입니다. 도착까지 ${st.min}분, 오늘은 이번 주 업종 성적표부터 살펴보고 ${names} 소식으로 넘어가겠습니다.`
              : `좋은 아침입니다. 도착까지 ${st.min}분, ${names} 소식부터 전해드리겠습니다.`, next);
 });
+
+/* 오늘의 공시: scripts/today_filings.py가 만든 today.json (GitHub Actions에서 'Run workflow'를 누를 때만 갱신, LLM 없이 규칙으로 만든 문장) */
+let today = null;
+async function loadToday(){
+  try {
+    const r = await fetch("today.json", {cache: "no-store"});
+    if (!r.ok) throw new Error(r.status);
+    today = await r.json();
+  } catch (e) {
+    $("tnote").textContent = "이 화면에서는 오늘의 공시를 불러올 수 없어요. GitHub Pages 데모(ynjoae-lee.github.io/rally)에서 쓸 수 있습니다.";
+    $("tbtn").disabled = true; return;
+  }
+  $("tnote").textContent = `${today.기준일} 공시 · ${today.생성} 가져옴 · 원문에서 규칙으로 뽑은 문장 (투자 권유 아님)`;
+  $("tlist").innerHTML = today.items.length
+    ? today.items.map(x => `<li><b>${esc(x.회사)} · ${esc(x.공시)}</b>${esc(x.문장)}<a href="${esc(x.원문)}" target="_blank" rel="noopener">원문</a></li>`).join("")
+    : `<li>${esc(today.오프닝)}</li>`;
+}
+$("tbtn").addEventListener("click", () => {
+  if (!synth || !today) return;
+  if (talking){ stopTalk(); return; }
+  talking = true; $("tbtn").textContent = "■ 멈추기"; $("tbtn").classList.add("stop");
+  const lines = [today.오프닝, ...today.items.map(x => x.문장), today.마무리];
+  const rows = [...document.querySelectorAll("#tlist li")];
+  let i = -1;
+  const next = () => {
+    if (!talking) return;
+    i++;
+    rows.forEach((li, k) => li.classList.toggle("now", today.items.length > 0 && k === i - 1));
+    if (i >= lines.length){ stopTalk(); return; }
+    say(lines[i], next);
+  };
+  next();
+});
+loadToday();
 
 render();
 }

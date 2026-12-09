@@ -65,6 +65,9 @@
 | **13. 업종 주제** | KRX 반도체·자동차 지수 수집 → 종목 vs 업종 비교 SQL → 업종 주제 대본 70블록, 편성에 '업종' 단계 추가. 편성 버그(최소 묶음 없이 늘리기 블록만 들어감) 수정 | [`22`](sql/22_sector.sql), [`21`](sql/21_schedule_topics.sql), [`11`](sql/11_personalization_tables.sql) | 완료 |
 | **14. 금요일 특별편** | 금요일 아침은 '이번 주 업종 성적표'(KRX 업종 지수 17개 월~목 순위)로 시작. 데이터만 전달하고 추천하지 않음 | [`23`](sql/23_weekly_sector.sql), [`규칙`](scripts/script_rules.md) | 완료 |
 | **15. 반복 설명 빼기** | 청취 기록(`listen_log`)을 날짜 순으로 쌓고, 최근 7일 안에 2번 이상 들은 '개념:' 설명 블록은 편성에서 뺌. SQL과 데모 페이지에 같은 규칙 | [`24`](sql/24_listen_log.sql), [`21`](sql/21_schedule_topics.sql), [`11`](sql/11_personalization_tables.sql) | 완료 |
+| **16. 명령 한 번 실행** | `daily.py --date`: 오늘의 공시 → 파이프라인(그 기준일) → 데이터 신선도 점검 → 대본 확인(없으면 재료표 내보내기) → 자동 검수 → 데모. 매일 예약 실행은 하지 않음(포트폴리오용) | [`daily.py`](daily.py), [`run_all`](run_all.py) | 완료 |
+| **17. 오늘의 공시** | 데모의 '오늘의 공시 듣기' 버튼. GitHub Actions에서 Run workflow를 누를 때만 DART 공시 목록·원문을 받아 규칙으로 문장화(LLM 없음) → `docs/today.json` | [`today_filings`](scripts/today_filings.py), [`workflow`](.github/workflows/today_filings.yml) | 완료 (키 등록 후 사용) |
+| **20. 대본 자동 검수** | 숫자 ↔ 재료표 대조(말로 쓴 금액·반올림·버림 인식), 근거 번호, 길이, 금지 표현, 날짜 표현. 사람 검수에서 놓친 숫자 3개 발견·수정, 356블록 오류 0 | [`verify_scripts`](scripts/verify_scripts.py), [`결과`](results/verify_scripts.csv) | 완료 |
 
 ## 4. 결과
 
@@ -152,7 +155,14 @@
 - **매일 듣는 사람에게 같은 설명 반복하지 않기 (15단계, [결과](results/24_listen_log_1.csv)):** 대본의 '개념:' 블록(예: 처분과 소각, 밸류업 프로그램)은 처음 듣는 사람에게는 필요하지만 매일 듣는 사람에게는 반복입니다. 날마다 실제로 편성된 블록을 `listen_log`에 쌓고, 최근 7일 안에 같은 개념을 2번 이상 들었으면 그 블록을 뺍니다(`DELETE` + 상관 서브쿼리 `COUNT`). 연주(평소 30분)는 11/24·11/25에 '처분과 소각'을 들었고, 11/27·11/30에는 빠졌습니다. 기준(7일, 2번)은 설정 표 값이라 바꿀 수 있습니다.
 - **시뮬레이션과 실서비스의 차이:** 여기서는 run_all.py가 지난 날짜를 오래된 순으로 돌며 편성 결과를 청취 기록으로 쌓습니다(평소 출퇴근 시간 표 `listen_profile`). 실서비스라면 앱의 실제 재생 기록을 쓰면 되고, 끝까지 듣지 않은 블록은 기록하지 않는 식으로 더 정확해집니다. 데모 페이지는 고른 종목·시간으로 지난 날짜를 매일 들었다고 보고 같은 규칙을 적용하며, 연주 30분·민수 20분 기준으로 5일 모두 SQL과 같은 블록을 고르는 것을 확인했습니다.
 
-### 4-7. 공시는 제목만으로는 틀리게 읽힌다
+### 4-7. 자동화: 사람이 하던 검수를 코드로 (16·17·20단계)
+
+- **자동 검수 ([`verify_scripts.py`](scripts/verify_scripts.py)):** 대본 블록마다 ① 근거 번호가 그날 재료표에 있는지 ② 본문 숫자가 근거 재료표에 있는지(‘27만 5,000원’·‘1,346원 60전’ 같은 말로 쓴 금액을 숫자로 바꾸고, 반올림·버림·‘6,500억 원 넘게’ 같은 어림수는 허용) ③ 길이 ④ ‘추천·유망’ 같은 금지 표현 ⑤ 금요일 기준일에 ‘어제’를 썼는지 검사합니다.
+- **사람 검수에서 놓친 것:** 처음 돌렸을 때 157건이 걸렸는데, 대부분은 검수 코드 쪽 문제(날짜마다 다시 만들어야 하는 재료표 일부를 빠뜨림, 말로 쓴 금액을 못 읽음)였고 하나씩 고쳤습니다. 남은 진짜 문제는 3개였습니다. ‘전날 1조 5,000억 원 넘게 팔았던 것과 비교하면’(2곳)은 전날 숫자가 그날 재료표에 없었고, ‘20거래일 전 코스피는 5,859’는 등락률로 거꾸로 계산한 숫자였습니다. 재료표에 ‘최근 5거래일 외국인 순매수’를 추가하고 계산한 숫자는 지웠습니다. 지금은 356블록 오류 0, 경고 27(숫자는 맞지만 다른 주제 재료표에서 가져와 근거 번호가 빠진 경우)입니다.
+- **오늘의 공시 ([`today_filings.py`](scripts/today_filings.py)):** 데모의 ‘오늘의 공시 듣기’는 [GitHub Actions](.github/workflows/today_filings.yml)에서 **Run workflow를 누를 때만** DART에서 오늘 공시를 받아, 11단계 추출 규칙으로 금액·대상을 뽑고 양식별 문장 템플릿으로 만듭니다. LLM 없이 규칙만 쓰므로 숫자가 원문과 다를 일이 없고, 규칙이 없는 양식은 제목만 읽고 원문 링크를 붙입니다. 인증키는 GitHub 저장소 비밀값(Secrets)에 두고 페이지에는 넣지 않습니다.
+- **명령 한 번 ([`daily.py`](daily.py)):** `python3 daily.py --date 2026-11-30` 하나로 공시 → 파이프라인 → 신선도 점검 → 검수 → 데모까지 돕니다. 대본이 없는 날짜는 재료표를 `data/facts/<날짜>.json`으로 내보내고 멈추는데, 이 파일과 [대본 규칙](scripts/script_rules.md)이 LLM 대본 생성의 입력이 됩니다(API 키가 생기면 붙일 단계). 신선도 점검은 예를 들어 12/2 기준일에 KRX 시세가 11/30까지만 있다는 것을 ‘늦음’으로 알려줍니다.
+
+### 4-8. 공시는 제목만으로는 틀리게 읽힌다
 
 공시 제목만 보고 쓴 대본은 "규모는 원문에서 확인하세요"로 넘어가거나, 같은 날 나온 뉴스와 섞여 잘못 들렸습니다. 원문(OPEN DART `document.xml`)을 받아 보니 브리핑 기간 공시 6건 중 4건은 대본과 의미가 달랐고, 1건은 핵심 숫자가 빠져 있었습니다.
 
@@ -245,6 +255,13 @@ python3 run_all.py              # → rally_pipeline.db, results/
 # 3) 데모 페이지 만들기
 python3 scripts/build_demo.py --public   # → demo/index.html (공개용: 기사 제목·링크 없음)
 # GitHub Pages는 docs/index.html을 사용 (공개용 파일을 복사)
+
+# 4) 대본 자동 검수
+python3 scripts/verify_scripts.py        # → results/verify_scripts.csv
+
+# 한 번에: 날짜 하나의 브리핑 (1~4 + 오늘의 공시 + 데이터 신선도 점검)
+python3 daily.py --date 2026-11-30       # --offline: 오늘의 공시를 이미 받은 원문으로
+python3 scripts/today_filings.py         # 오늘의 공시만 → docs/today.json
 ```
 
 인증키, 수집 데이터(`data/`), DB 파일은 `.gitignore`로 제외했습니다. 공시 원본에는 임원 개인 이름이, 뉴스에는 언론사 저작물이 포함되므로 공개하지 않습니다. 결과 파일 중 뉴스 제목이나 브리핑 문장이 들어간 것은 `run_all.py`가 저장하지 않습니다.
@@ -254,6 +271,8 @@ python3 scripts/build_demo.py --public   # → demo/index.html (공개용: 기�
 ```
 ├── README.md
 ├── run_all.py                 # 파이프라인: 불러오기 → SQL → 결과 저장 → 검증
+├── daily.py                   # 날짜 하나의 브리핑을 명령 한 번으로 (16단계)
+├── .github/workflows/         # 오늘의 공시 가져오기 (Run workflow를 누를 때만)
 ├── fetch_dart.py              # OPEN DART 공시 수집
 ├── scripts/
 │   ├── fetch_ecos.py          # 한국은행 ECOS 100대 지표
@@ -263,7 +282,9 @@ python3 scripts/build_demo.py --public   # → demo/index.html (공개용: 기�
 │   ├── merge_krx.py           # KRX 시세 정리·병합·검증
 │   ├── convert_news.py        # BigKinds 뉴스 → CSV
 │   ├── script_rules.md        # LLM 대본 작성 규칙 (프롬프트)
-│   └── build_demo.py          # 데모 페이지 만들기
+│   ├── build_demo.py          # 데모 페이지 만들기
+│   ├── verify_scripts.py      # 대본 자동 검수 (20단계)
+│   └── today_filings.py       # 오늘의 공시: DART → 규칙 문장 (17단계)
 ├── sql/
 │   ├── 01 ~ 05                # 1단계: 공시 탐색·분류·정제
 │   ├── 06 ~ 07                # 2단계: 공시-거래일 연결

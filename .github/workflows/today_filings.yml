@@ -1,0 +1,31 @@
+# 오늘의 공시 가져오기: 저장소 Actions 탭에서 'Run workflow'를 누를 때만 실행 (예약 실행 없음)
+# 필요: 저장소 Settings → Secrets and variables → Actions 에 DART_API_KEY 등록
+name: 오늘의 공시 가져오기
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "날짜 (YYYY-MM-DD). 비우면 오늘(한국 시간)"
+        required: false
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 공시 받아서 문장 만들기
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          DATE: ${{ inputs.date }}
+        run: python scripts/today_filings.py ${DATE:+--date "$DATE"}
+      - name: docs/today.json 올리기 (데모 페이지에 반영)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/today.json
+          git diff --cached --quiet || git commit -m "오늘의 공시 갱신 ${DATE:-$(TZ=Asia/Seoul date +%F)}"
+          git push

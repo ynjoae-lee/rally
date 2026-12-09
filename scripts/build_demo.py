@@ -16,7 +16,7 @@ import sqlite3
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DB = os.path.join(ROOT, "rally_pipeline.db")
+DB = os.environ.get("RALLY_DB", os.path.join(ROOT, "rally_pipeline.db"))
 PUBLIC = "--public" in sys.argv
 NAMES = {"005930": "삼성전자", "000660": "SK하이닉스", "005380": "현대차"}
 WEEK = "월화수목금토일"

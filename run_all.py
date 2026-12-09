@@ -23,6 +23,8 @@ import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(ROOT, "rally_pipeline.db")
+DB = os.environ.get("RALLY_DB", DB)          # 다른 위치에 DB를 만들 때 (시험용)
+BASE = os.environ.get("RALLY_BASE")             # 16단계: 기준일을 바꿔 실행 (daily.py가 넘김). 없으면 11번 SQL의 기본값
 RESULTS = os.path.join(ROOT, "results")
 
 # 1) 불러올 CSV: (테이블 이름, 파일 경로)
@@ -218,6 +220,9 @@ def main():
             days, n = simulate_history(con)
             print(f"   {'(청취 기록 시뮬레이션)':<30} 지난 {len(days)}일 편성 → listen_log {n:,}행")
         saved, hidden = run_file(con, name)
+        if name == "11_personalization_tables.sql" and BASE:
+            con.execute("UPDATE brief_params SET 기준일 = ?", (BASE,))
+            con.commit()
         note = f"결과 {len(saved)}개 저장" + (f", 비공개 {hidden}개 생략" if hidden else "")
         print(f"   {name:<32} {note}")
 
