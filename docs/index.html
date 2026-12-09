@@ -65,10 +65,10 @@ input[type=range]{flex:1;accent-color:var(--mk);height:44px}
 .src{font-size:13px;color:var(--mute);margin-top:26px}
 .src a{color:var(--mk)}
 @media(max-width:860px){.ctl{grid-template-columns:minmax(0,1fr)}}
-.today{margin:4px 0 26px;padding:16px 18px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
-.today h2{margin:0 0 4px;font-size:17px}
-.today .play{margin:10px 0 6px}
-.today a.get{color:var(--mute);font-size:13px}
+.vsel{display:inline-flex;gap:6px;align-items:center}.vsel select{font:inherit;font-size:13px;max-width:15em;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:inherit}
+.vhint{margin:-4px 0 14px;font-size:12.5px}
+.live{margin:0 0 14px;padding:12px 14px;border:1px dashed var(--line);border-radius:12px;font-size:14px}
+.live a{color:var(--mute)}
 .tq{margin:8px 0 0;padding:0;list-style:none}
 .tq li{padding:9px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.55}
 .tq li b{display:block;font-size:13px;color:var(--mute);font-weight:500}
@@ -80,16 +80,6 @@ input[type=range]{flex:1;accent-color:var(--mk);height:44px}
 <body>
 <div class="band"><div class="wrap">
 <h1>Rally 출근길 브리핑</h1>
-
-<section class="today" aria-labelledby="th">
-  <h2 id="th">오늘의 공시</h2>
-  <p class="note" id="tnote">불러오는 중…</p>
-  <div class="play">
-    <button type="button" class="pbtn" id="tbtn">▶ 오늘의 공시 듣기</button>
-    <a class="get" id="tget" href="https://github.com/ynjoae-lee/rally/actions/workflows/today_filings.yml" target="_blank" rel="noopener">새로 가져오기 (저장소 주인만 · Run workflow)</a>
-  </div>
-  <ol class="tq" id="tlist"></ol>
-</section>
 
 <div class="ctl">
   <div><span class="lab">브리핑 날짜 (아침)</span><div class="chips" id="days"></div></div>
@@ -104,8 +94,10 @@ input[type=range]{flex:1;accent-color:var(--mk);height:44px}
 <div class="sum" id="sum"></div>
 <div class="play">
   <button type="button" class="pbtn" id="pbtn">▶ 브리핑 듣기</button>
+  <label class="vsel"><span class="lab">목소리</span><select id="voice"><option value="">불러오는 중…</option></select></label>
   <span class="note" id="pnote">마음에 드는 대목에 ♡를 누르면 도착 후 요약에 담깁니다.</span>
 </div>
+<p class="note vhint" id="vhint"></p>
 
 <div id="run"></div>
 
@@ -140,7 +132,7 @@ function schedule(day, sel, min, skip = new Set()){
   for (const f of firms) rank[f.c] = f.my ? ++i : 100 + (++j);
   rank.MARKET = 80; rank.GENERAL = 999; rank.WEEKLY = 0;
   const blocks = [];
-  const add = (topic, group, list) => list.slice(0, CFG.주제_최대블록).forEach((b,k) => { if (!skip.has(`${topic}|${k+1}`)) blocks.push({topic, group, seq:k+1, title:b[0], text:b[1]}); });
+  const add = (topic, group, list) => (list || []).slice(0, CFG.주제_최대블록).forEach((b,k) => { if (!skip.has(`${topic}|${k+1}`)) blocks.push({topic, group, seq:k+1, title:b[0], text:b[1]}); });
   for (const f of firms) add(f.c, f.my ? "관심" : "다른", day.topics[f.c]);
   add("MARKET", "시장", day.topics.MARKET);
   if (day.topics.WEEKLY) add("WEEKLY", "특별", day.topics.WEEKLY);   // 금요일 특별편: 맨 앞
@@ -213,7 +205,8 @@ function render(){
     + `<span style="--k:transparent">도착 ${st.min * 60 - plan.used}초 전 종료</span>`
     + (rep.names.length ? `<span style="--k:transparent">매일 들었다면 최근 7일 2번 들은 설명 생략: ${esc([...new Set(rep.names)].join(", "))}</span>` : "");
   let t = CFG.도착여유_초; queue = [];
-  $("run").innerHTML = groups.map(g => {
+  const live = day.today ? `<div class="live"><b>오늘 브리핑</b> · ${esc(day.made)}에 DART에서 가져온 ${esc(day.mdK)} 공시를 원문 숫자로 문장화해 관심 기업 대목에 넣었습니다. ${day.n ? "" : "오늘은 관심 기업 공시가 없습니다. "}시세·수급·뉴스 대목은 KRX·LLM API 키를 연결하면 매일 함께 만들어집니다 (지금은 공시만). <a href="https://github.com/ynjoae-lee/rally/actions/workflows/today_filings.yml" target="_blank" rel="noopener">공시 새로 가져오기 (저장소 주인만)</a></div>` : "";
+  $("run").innerHTML = live + groups.map(g => {
     const start = t; t += dur(g);
     let rows;
     if (g.topic === "GENERAL"){
@@ -283,14 +276,39 @@ function stopTalk(){
   if (synth) synth.cancel();
   talking = false; mark(null);
   const b = $("pbtn"); if (b){ b.textContent = "▶ 브리핑 듣기"; b.classList.remove("stop"); }
-  const t = $("tbtn"); if (t){ t.textContent = "▶ 오늘의 공시 듣기"; t.classList.remove("stop"); }
-  document.querySelectorAll("#tlist li.now").forEach(x => x.classList.remove("now"));
 }
+/* 목소리: 브라우저·OS가 가진 한국어 음성 중 자연스러운 것(Premium·향상·Natural·Online·Google)을 먼저 고르고, 직접 바꿀 수도 있게 */
+const VKEY = "rally.voice";
+let voices = [], vname = null;
+try { vname = localStorage.getItem(VKEY); } catch(e){}
+const vscore = v => (/premium|enhanced|향상|고급|natural|neural/i.test(v.name) ? 4 : 0) + (/online|google/i.test(v.name) ? 2 : 0) + (v.localService ? 0 : 1);
+function loadVoices(){
+  if (!synth) return;
+  voices = synth.getVoices().filter(v => v.lang && v.lang.toLowerCase().replace("_","-").startsWith("ko")).sort((a,b) => vscore(b) - vscore(a));
+  const sel = $("voice");
+  if (!voices.length){ sel.innerHTML = `<option value="">한국어 음성 없음</option>`; return; }
+  if (!voices.some(v => v.name === vname)) vname = voices[0].name;
+  sel.innerHTML = voices.map(v => `<option value="${esc(v.name)}"${v.name === vname ? " selected" : ""}>${esc(v.name)}${vscore(v) >= 4 ? " ★" : ""}</option>`).join("");
+  $("vhint").textContent = vscore(voices[0]) >= 2 ? "" :
+    "지금 목소리가 딱딱하다면: Mac은 시스템 설정 → 손쉬운 사용 → 읽기 및 말하기 → 시스템 음성 옆 ⓘ(음성 관리) → 한국어 ‘유나(프리미엄)’를 내려받은 뒤 새로고침, Windows는 Edge에서 열면 ‘SunHi Online (Natural)’을 쓸 수 있어요.";
+}
+if (synth){ loadVoices(); synth.addEventListener ? synth.addEventListener("voiceschanged", loadVoices) : (synth.onvoiceschanged = loadVoices); }
+$("voice").addEventListener("change", e => { vname = e.target.value; try { localStorage.setItem(VKEY, vname); } catch(err){} });
+/* 읽기 좋게: 기호를 말로 바꾸고, 문장 단위로 끊어 읽기 (긴 문장을 한 번에 넘기면 억양이 무너지고 일부 브라우저는 중간에 끊김) */
+const spoken = t => String(t)
+  .replace(/\$([\d,.]+)/g, "$1달러").replace(/%p/g, "퍼센트포인트").replace(/(\d)\s*~\s*(\d)/g, "$1에서 $2")
+  .replace(/[·∙]/g, ", ").replace(/[()]/g, ", ").replace(/['‘’"“”]/g, "").replace(/\s*,\s*,/g, ",").replace(/\s{2,}/g, " ");
 function say(text, onend){
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = "ko-KR"; u.rate = 1.05;
-  const v = synth.getVoices().find(x => x.lang && x.lang.startsWith("ko")); if (v) u.voice = v;
-  u.onend = onend; u.onerror = onend; synth.speak(u);
+  const parts = spoken(text).split(/(?<=[.?!])\s+/).filter(x => x.trim());
+  const v = voices.find(x => x.name === vname);
+  let k = 0;
+  const one = () => {
+    if (k >= parts.length || (!talking && k > 0)) { onend && onend(); return; }
+    const u = new SpeechSynthesisUtterance(parts[k++]);
+    u.lang = "ko-KR"; u.rate = 1.0; u.pitch = 1.0; if (v) u.voice = v;
+    u.onend = one; u.onerror = one; synth.speak(u);
+  };
+  one();
 }
 $("pbtn").addEventListener("click", () => {
   if (!synth){ $("pnote").textContent = "이 브라우저는 음성 읽기를 지원하지 않아요. 대본으로 확인해 주세요."; return; }
@@ -301,49 +319,39 @@ $("pbtn").addEventListener("click", () => {
   const next = () => {
     if (!talking) return;
     i++;
-    if (i >= queue.length){ mark(null); say("오늘 브리핑은 여기까지입니다. ♡ 표시한 소식은 도착 후 보내드릴게요.", stopTalk); return; }
+    if (i >= queue.length){ mark(null); say((day.today ? "공시 원문은 DART에서 확인하실 수 있고, 투자 권유가 아닌 정리입니다. " : "") + "오늘 브리핑은 여기까지입니다. ♡ 표시한 소식은 도착 후 보내드릴게요.", stopTalk); return; }
     mark(queue[i].id); say(queue[i].say, next);
   };
+  const day = DATA.dates[st.d];
   const friday = plan && plan.picked.length && plan.picked[0].topic === "WEEKLY";
-  say(friday ? `좋은 아침입니다. 도착까지 ${st.min}분, 오늘은 이번 주 업종 성적표부터 살펴보고 ${names} 소식으로 넘어가겠습니다.`
+  const nf = day.today ? plan.picked.filter(b => b.topic in DATA.names).length : 0;
+  say(day.today ? (nf ? `좋은 아침입니다. 도착까지 ${st.min}분, ${day.mdK} 나온 관심 기업 공시 ${nf}건부터 전해드리겠습니다.` : `좋은 아침입니다. 도착까지 ${st.min}분, ${day.mdK}에는 관심 기업 공시가 없었습니다.`)
+  : friday ? `좋은 아침입니다. 도착까지 ${st.min}분, 오늘은 이번 주 업종 성적표부터 살펴보고 ${names} 소식으로 넘어가겠습니다.`
              : `좋은 아침입니다. 도착까지 ${st.min}분, ${names} 소식부터 전해드리겠습니다.`, next);
 });
 
-/* 오늘의 공시: scripts/today_filings.py가 만든 today.json (GitHub Actions에서 'Run workflow'를 누를 때만 갱신, LLM 없이 규칙으로 만든 문장) */
-let today = null;
+/* 오늘: scripts/today_filings.py가 만든 today.json(Actions 'Run workflow'로만 갱신)을 브리핑 날짜 하나로 넣음.
+   회사별 공시 문장이 그 회사 주제의 블록이 되고, 위와 같은 편성 규칙(관심 기업 먼저, 출퇴근 시간에 맞춰)을 탐 */
+const CODE_OF = {"현대자동차":"005380"}; for (const [c, n] of Object.entries(DATA.names)) CODE_OF[n] = c;
+const WD = "일월화수목금토";
 async function loadToday(){
-  try {
-    const r = await fetch("today.json", {cache: "no-store"});
-    if (!r.ok) throw new Error(r.status);
-    today = await r.json();
-  } catch (e) {
-    $("tnote").textContent = "이 화면에서는 오늘의 공시를 불러올 수 없어요. GitHub Pages 데모(ynjoae-lee.github.io/rally)에서 쓸 수 있습니다.";
-    $("tbtn").disabled = true; return;
+  let t;
+  try { const r = await fetch("today.json", {cache:"no-store"}); if (!r.ok) throw 0; t = await r.json(); } catch(e){ return; }
+  const topics = {}, links = {};
+  for (const x of t.items || []){
+    const c = CODE_OF[x.회사]; if (!c) continue;
+    const short = x.공시.replace(/\(종속회사의주요경영사항\)/, " (자회사)").replace(/\((자율공시|미확정|확정)\)/, "");
+    (topics[c] ||= []).push([`공시: ${short}`, x.문장]);
+    (links[c] ||= []).push({p:"DART", t:x.공시, u:x.원문});
   }
-  $("tnote").textContent = `${today.기준일} 공시 · ${today.생성} 가져옴 · 원문에서 규칙으로 뽑은 문장 (투자 권유 아님)`;
-  $("tlist").innerHTML = today.items.length
-    ? today.items.map(x => `<li><b>${esc(x.회사)} · ${esc(x.공시)}</b>${esc(x.문장)}<a href="${esc(x.원문)}" target="_blank" rel="noopener">원문</a></li>`).join("")
-    : `<li>${esc(today.오프닝)}</li>`;
+  const d = new Date(t.기준일 + "T00:00:00+09:00"), md = `${d.getMonth()+1}/${d.getDate()}`;
+  DATA.dates.push({base:t.기준일, label:`오늘 · ${md}(${WD[d.getDay()]}) 공시`, today:true, fluc:{}, topics, links,
+                   made:t.생성, mdK:`${d.getMonth()+1}월 ${d.getDate()}일`, n:(t.items || []).length});
+  $("days").innerHTML = DATA.dates.map((d,i) => `<button type="button" class="chip day" data-d="${i}" aria-pressed="false">${esc(d.label)}</button>`).join("");
+  st.d = DATA.dates.length - 1; st.liked.clear(); render();
 }
-$("tbtn").addEventListener("click", () => {
-  if (!synth || !today) return;
-  if (talking){ stopTalk(); return; }
-  talking = true; $("tbtn").textContent = "■ 멈추기"; $("tbtn").classList.add("stop");
-  const lines = [today.오프닝, ...today.items.map(x => x.문장), today.마무리];
-  const rows = [...document.querySelectorAll("#tlist li")];
-  let i = -1;
-  const next = () => {
-    if (!talking) return;
-    i++;
-    rows.forEach((li, k) => li.classList.toggle("now", today.items.length > 0 && k === i - 1));
-    if (i >= lines.length){ stopTalk(); return; }
-    say(lines[i], next);
-  };
-  next();
-});
-loadToday();
-
 render();
+loadToday();
 }
 </script>
 </body>

@@ -145,10 +145,13 @@ def r_prelim(L):
     for item in ("매출액", "영업이익"):
         i = find_idx(L, item)
         if i >= 0 and L[i + 1] == "당해실적":
-            v = L[i + 2:i + 7]
+            # 2026년 양식부터 '흑자적자전환여부' 칸이 전기대비·전년동기대비 뒤에 하나씩 끼어듦 → 칸 위치가 달라짐
+            turn = any("흑자적자전환여부" in l for l in L[:60])
+            v = L[i + 2:i + 9]
+            c = (0, 1, 2, 4, 5) if turn else (0, 1, 2, 3, 4)
             if num(v[0]) is not None:
-                f[f"{item}_당기"] = num(v[0]); f[f"{item}_전기대비_%"] = num(v[2])
-                f[f"{item}_전년동기"] = num(v[3]); f[f"{item}_전년동기대비_%"] = num(v[4])
+                f[f"{item}_당기"] = num(v[c[0]]); f[f"{item}_전기대비_%"] = num(v[c[2]])
+                f[f"{item}_전년동기"] = num(v[c[3]]); f[f"{item}_전년동기대비_%"] = num(v[c[4]])
     if "매출액_당기" in f:
         return f, ["매출액_당기", "영업이익_당기"]
     # 현대차형: 실적 칸은 '-' 이고 월간 판매대수가 있음
@@ -156,10 +159,12 @@ def r_prelim(L):
     if j >= 0:
         k = next((x for x in range(j, len(L)) if L[x] == "계"), -1)
         if k >= 0:
-            v = L[k + 1:k + 6]      # 당기, 전기, 전기대비%, 전년동기, 전년동기대비%
+            turn = any("흑자적자전환여부" in l for l in L[j:j + 16])   # 2025-10 양식부터 전환여부 칸 추가
+            v = L[k + 1:k + 8]      # 당기, 전기, 전기대비%, (전환), 전년동기, 전년동기대비%, (전환)
+            c = (0, 2, 4, 5) if turn else (0, 2, 3, 4)
             f = {"판매월": (after(L, "당기실적", 1, j) or "").strip("()"),
-                 "판매_대": num(v[0]), "판매_전월대비_%": num(v[2]),
-                 "판매_전년동월": num(v[3]), "판매_전년동월대비_%": num(v[4])}
+                 "판매_대": num(v[c[0]]), "판매_전월대비_%": num(v[c[1]]),
+                 "판매_전년동월": num(v[c[2]]), "판매_전년동월대비_%": num(v[c[3]])}
             return f, ["판매_대"]
     return f, ["매출액_당기"]
 
@@ -197,6 +202,95 @@ def r_free(L):
          "본문_금액": ", ".join(dict.fromkeys(amts)) or None}
     return f, ["제목"]
 
+
+# ---------- 18단계 추가: 딜·투자 성격 양식 (오늘의 공시에서 제목만 읽히던 양식) ----------
+def clean(v):
+    return None if v in (None, "", "-") else v
+
+def subsidiary(L):
+    """종속회사 공시면 머리말(앞 6줄)의 '종속회사인 ○○' → ○○ (본문 주석의 '종속회사인'은 무시)"""
+    i = next((x for x, l in enumerate(L[:6]) if "종속회사인" in l), -1)
+    return clean(L[i + 1]) if i >= 0 and i + 1 < len(L) else None
+
+def r_acquire(L):
+    """타법인주식및출자증권취득결정 (+종속회사·자율공시): 누구 지분을, 얼마에, 자기자본 대비, 취득 후 지분율"""
+    f = {
+        "주체": subsidiary(L),                            # 종속회사 공시면 실제로 사는 회사
+        "대상": clean(after(L, "회사명")),
+        "국적": clean(after(L, "국적")),
+        "관계": clean(after(L, "회사와 관계")),
+        "주요사업": clean(after(L, "주요사업")),
+        "취득금액_억원": won_eok(num(after(L, "취득금액"))),
+        "자기자본대비_%": num(after(L, "자기자본대비")),
+        "지분비율_%": num(after(L, "지분비율(%)")),
+        "방법": clean(after(L, "취득방법")),
+        "목적": clean(after(L, "취득목적")),
+        "예정일": ymd(after(L, "취득예정일자")),
+    }
+    return f, ["대상", "취득금액_억원"]
+
+def r_rights(L):
+    """유상증자결정 (+종속회사·주요사항보고서): 신주 수, 방식, 발행가, 조달 목적별 금액, 납입일"""
+    q = after(L, "신주의 종류와 수", 2)
+    i = find_idx(L, "자금조달의 목적")
+    uses = []
+    if i >= 0:
+        for j in range(i + 1, min(i + 20, len(L) - 1)):
+            if re.match(r"^\d+\.\s", L[j]):
+                break
+            if "(원)" in L[j] and num(L[j + 1]):
+                uses.append(f"{L[j].replace('(원)', '').strip()} {won_eok(num(L[j + 1])):,.0f}억 원")
+    k = find_idx(L, "신주 발행가액")
+    price = next((num(x) for x in L[k + 1:k + 5] if num(x)), None) if k >= 0 else None
+    f = {
+        "주체": subsidiary(L),
+        "신주_보통주_주": num(q[1]) if q else None,
+        "방식": clean(after(L, "증자방식")),
+        "발행가_원": price,
+        "조달목적": ", ".join(uses) or None,
+        "납입일": ymd(after(L, "납입일")),
+    }
+    return f, ["신주_보통주_주", "방식"]
+
+def r_facility(L):
+    """신규시설투자등: 무엇에, 얼마를, 자기자본 대비, 기간"""
+    p = after(L, "투자기간", 4)
+    f = {
+        "대상": clean(after(L, "투자대상")),
+        "투자금액_억원": won_eok(num(after(L, "투자금액"))),
+        "자기자본대비_%": num(after(L, "자기자본대비")),
+        "목적": clean(after(L, "투자목적")),
+        "시작": ymd(p[1]) if p else None, "종료": ymd(p[3]) if p else None,
+    }
+    return f, ["투자금액_억원"]
+
+def r_contract(L):
+    """단일판매ㆍ공급계약체결: 계약명, 금액, 최근 매출액 대비, 상대, 기간, 비공개 여부"""
+    p = after(L, "계약기간", 4)
+    f = {
+        "계약명": clean(after(L, "체결계약명")),
+        "계약금액_억원": won_eok(num(after(L, "계약금액"))),
+        "매출액대비_%": num(after(L, "매출액대비")),
+        "상대": clean(after(L, "계약상대")),
+        "시작": ymd(p[1]) if p else None, "종료": ymd(p[3]) if p else None,
+        "유보사유": clean(after(L, "유보사유")),
+    }
+    return f, ["계약금액_억원"]
+
+def r_pl_change(L):
+    """매출액또는손익구조30%(15%)이상변경: 매출·영업이익·순이익 (단위 천원 → 조 원), 증감, 원인"""
+    f = {}
+    for item, key in (("- 매출액", "매출액"), ("- 영업이익", "영업이익"), ("- 당기순이익", "순이익")):
+        i = find_idx(L, item)
+        if i >= 0:
+            v = L[i + 1:i + 5]
+            if num(v[0]) is not None:
+                f[f"{key}_조원"] = round(num(v[0]) * 1000 / 1e12, 2)
+                f[f"{key}_직전_조원"] = round(num(v[1]) * 1000 / 1e12, 2) if num(v[1]) is not None else None
+                f[f"{key}_증감"] = v[3]                 # '102.0' 또는 '흑자전환'
+    f["원인"] = clean(after(L, "변동 주요원인"))
+    return f, ["매출액_조원"]
+
 RULES = [   # (report_nm 앞부분, 양식이름, 함수, 방식)
     ("현금ㆍ현물배당결정",                 "배당결정",       r_dividend,                         "규칙"),
     ("주요사항보고서(자기주식취득결정)",   "자사주취득결정", lambda L: r_treasury_decision(L, "취득"), "규칙"),
@@ -211,6 +305,12 @@ RULES = [   # (report_nm 앞부분, 양식이름, 함수, 방식)
     ("기업설명회(IR)개최",                 "IR",             r_ir,                               "규칙"),
     ("기타경영사항(자율공시)",             "자율공시",       r_free,                             "LLM필요"),
     ("기업가치제고계획",                   "밸류업",         r_free,                             "LLM필요"),
+    ("타법인주식및출자증권취득결정",       "타법인취득",     r_acquire,                          "규칙"),
+    ("유상증자결정",                       "유상증자",       r_rights,                           "규칙"),
+    ("주요사항보고서(유상증자결정)",       "유상증자",       r_rights,                           "규칙"),
+    ("신규시설투자",                       "시설투자",       r_facility,                         "규칙"),
+    ("단일판매ㆍ공급계약체결",             "공급계약",       r_contract,                         "규칙"),
+    ("매출액또는손익구조",                 "손익구조변경",   r_pl_change,                        "규칙"),
 ]
 
 def match(report_nm):

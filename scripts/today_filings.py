@@ -12,6 +12,7 @@
 GitHub Actions(.github/workflows/today_filings.yml)에서 'Run workflow'를 누르면 같은 일을 하고 docs/today.json을 올린다.
 """
 import argparse
+import re
 import csv
 import datetime
 import json
@@ -45,6 +46,17 @@ def won(v):
     return f"{v:,.0f}" if isinstance(v, (int, float)) else str(v)
 
 
+def eok(v):
+    """억 원 → 말하기: 144280 → '14조 4,280억 원', 727.2 → '727억 원'"""
+    if v is None:
+        return None
+    v = round(float(v))
+    jo, rest = divmod(v, 10000)
+    if jo and rest:
+        return f"{jo:,}조 {rest:,}억 원"
+    return f"{jo:,}조 원" if jo else f"{rest:,}억 원"
+
+
 def money(v, unit):
     """잠정실적 금액을 말하기 쉬운 단위로: 19767035 백만원 → '약 19.8조 원', 75.0 조원 → '75.0조 원'"""
     if v is None:
@@ -63,12 +75,21 @@ def change(p):
     return f"1년 전보다 {abs(p)}% {'늘었' if p > 0 else '줄었'}"
 
 
+BASE_YEAR = [None]          # 기준일의 연도: 다른 해 날짜면 연도까지 읽음 (2030년 1월 28일)
+
+
 def md(s):
     try:
         d = datetime.date.fromisoformat(str(s)[:10])
-        return f"{d.month}월 {d.day}일"
+        y = f"{d.year}년 " if BASE_YEAR[0] and d.year != BASE_YEAR[0] else ""
+        return f"{y}{d.month}월 {d.day}일"
     except ValueError:
         return str(s)
+
+
+def eok_text(t):
+    """문장 안의 '144,280억 원' → '14조 4,280억 원'"""
+    return re.sub(r"(\d[\d,]*)억 원", lambda m: eok(float(m[1].replace(",", ""))), t)
 
 
 def sentence(corp, form, f, title):
@@ -112,6 +133,48 @@ def sentence(corp, form, f, title):
     if form == "IR" and g("일시"):
         place = g("장소") if g("장소") not in (None, "", "-") else None
         return f"{c} 기업설명회를 엽니다. 일시는 {g('일시')}" + (f", 장소는 {place}입니다." if place else "입니다.")
+    if form == "타법인취득" and g("대상"):
+        who = f"{c} 종속회사 {g('주체')}를 통해" if g("주체") else c
+        rel = f", {g('관계')}" if g("관계") else ""
+        tgt = g("대상").replace(" (예정)", "")
+        tag = ("설립 예정, " if "(예정)" in g("대상") else "") + (g("국적") or "국적 미상") + rel
+        s = f"{who} {tgt}({tag}) 지분을 {eok(g('취득금액_억원'))}에 취득하기로 했습니다."
+        if g("자기자본대비_%") is not None:
+            s += f" 회사 자기자본의 {g('자기자본대비_%')}%에 해당하는 규모이고"
+            s += f", 취득 후 지분율은 {g('지분비율_%')}%입니다." if g("지분비율_%") is not None else "입니다."
+        if g("목적"):
+            s += f" 목적은 '{g('목적')}'입니다."
+        return s
+    if form == "유상증자" and g("신주_보통주_주"):
+        who = f"{c} 종속회사 {g('주체')}가" if g("주체") else josa(corp, "가이")
+        s = f"{who} {g('방식') or ''} 방식으로 새 주식 {won(g('신주_보통주_주'))}주를 발행합니다.".replace("  ", " ")
+        if g("조달목적"):
+            s += f" 모으는 돈은 {eok_text(g('조달목적'))}이고"
+            s += f", 납입일은 {md(g('납입일'))}입니다." if g("납입일") else "입니다."
+        return s
+    if form == "시설투자" and g("투자금액_억원"):
+        s = f"{c} {g('대상') or '신규 시설'}에 {eok(g('투자금액_억원'))}을 투자합니다."
+        if g("자기자본대비_%") is not None:
+            s += f" 자기자본의 {g('자기자본대비_%')}%에 해당하고, 투자 기간은 {md(g('시작'))}부터 {md(g('종료'))}까지입니다."
+        return s
+    if form == "공급계약" and g("계약금액_억원"):
+        name = g("계약명") or "판매·공급 계약"
+        name = name if name.endswith("계약") else name + " 계약"
+        s = f"{c} {josa(name, '를을')} 맺었습니다. 계약 금액은 {eok(g('계약금액_억원'))}으로 최근 매출액의 {g('매출액대비_%')}%입니다."
+        if g("유보사유"):
+            s += f" 계약 상대와 일부 조건은 '{g('유보사유')}'로 공개가 미뤄졌습니다."
+        return s
+    if form == "손익구조변경" and g("매출액_조원") is not None:
+        def ch(k):
+            v = str(g(f"{k}_증감") or "")
+            if not re.match(r"^-?[\d.]+$", v):
+                return f"{v}했" if v else "달라졌"           # '흑자전환' → '흑자전환했'
+            return f"{abs(float(v))}% {'늘었' if float(v) > 0 else '줄었'}"
+        s = (f"{c} 지난해 매출액이 {g('매출액_조원')}조 원으로 직전 해보다 {ch('매출액')}고, "
+             f"영업이익은 {g('영업이익_조원')}조 원으로 {ch('영업이익')}습니다.")
+        if g("원인"):
+            s += f" 회사가 밝힌 이유는 '{g('원인')}'입니다."
+        return s
     if form in ("자율공시", "밸류업") and g("제목"):
         s = f"{c} '{g('제목')}' 공시를 냈습니다."
         if g("본문_금액"):
@@ -151,6 +214,7 @@ def main():
     key = None
     if not a.offline:
         key = (os.environ.get("DART_API_KEY") or (ROOT / "dart_key.txt").read_text(encoding="utf-8")).strip()   # 붙여넣을 때 섞인 공백·줄바꿈 제거
+    BASE_YEAR[0] = datetime.date.fromisoformat(a.date).year
     rows = offline_filings(a.date) if a.offline else list_filings(key, a.date)
     rows = [r for r in rows if not any(s in r[2].replace(" ", "") for s in SKIP)]
 
@@ -175,14 +239,36 @@ def main():
                 except Exception:
                     facts, how = {}, "제목만"
         form = m[0] if m else "기타"
-        items.append({"회사": corp, "공시": title, "양식": form, "방식": how,
+        items.append({"회사": corp, "공시": title, "양식": form, "방식": how, "_f": facts if how == "규칙" else {},
                       "문장": sentence(corp, form, facts if how == "규칙" else {}, title),
                       "원문": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rno}"})
+
+    # 관련 공시 묶기: 한 공시의 '대상' 회사가 다른 공시의 '주체'(종속회사)로 나오면 같은 거래로 보고 이어서 읽음
+    #   예) 모회사가 자회사 지분 취득(=출자) + 그 자회사의 유상증자 → "출자한 돈이 자회사 증자 대금으로 들어가는 구조"
+    link_note = None
+    names = {}
+    for k, it in enumerate(items):
+        for key in ("대상", "주체"):
+            n = it["_f"].get(key)
+            if n:
+                names.setdefault(n.replace(" (예정)", ""), set()).add(k)
+    for n, ks in names.items():
+        if len(ks) >= 2:
+            ks = sorted(ks)
+            items = [items[k] for k in ks] + [it for k, it in enumerate(items) if k not in ks]   # 관련 공시를 앞으로
+            link_note = f"이 가운데 {len(ks)}건은 모두 {n}와 관련된 공시라 이어서 전해드립니다."
+            acq = next((it for it in items[:len(ks)] if it["양식"] == "타법인취득"), None)
+            rig = next((it for it in items[:len(ks)] if it["양식"] == "유상증자"), None)
+            if acq and rig:
+                rig["문장"] += f" 앞서 전한 {n} 지분 취득은 이 증자에 돈을 넣는 것으로, 모회사가 자회사에 자금을 대는 구조입니다."
+            break
+    for it in items:
+        it.pop("_f", None)
 
     d = datetime.date.fromisoformat(a.date)
     when = f"{d.month}월 {d.day}일"
     out = {"기준일": a.date, "생성": datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
-           "오프닝": (f"{when} 관심 기업 공시 {len(items)}건을 전해드리겠습니다." if items
+           "오프닝": (f"{when} 관심 기업 공시 {len(items)}건을 전해드리겠습니다." + (f" {link_note}" if link_note else "") if items
                      else f"{when}에는 삼성전자, SK하이닉스, 현대차의 새 공시가 없습니다."),
            "items": items,
            "마무리": "공시 원문은 DART에서 확인하실 수 있습니다. 이 내용은 공시를 정리한 것이며 투자 권유가 아닙니다."}
