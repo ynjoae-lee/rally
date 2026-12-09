@@ -60,8 +60,8 @@ def main():
                       "monday": m.weekday() == 0, "fluc": fluc, "topics": topics, "links": links})
         print(f"  {base} 마감 → {dates[-1]['label']} 아침: 주제 {len(topics)}개, 블록 {len(d['blocks'])}개")
     # 편성 설정은 SQL과 같은 설정 표에서 가져옴 (페이지에 숫자를 따로 쓰지 않음)
-    cfg = dict(zip(["블록_초", "주제_최소블록", "주제_최대블록", "도착여유_초", "일반_최대블록"],
-                   con.execute("SELECT 블록_초, 주제_최소블록, 주제_최대블록, 도착여유_초, 일반_최대블록 FROM brief_params").fetchone()))
+    cfg = dict(zip(["블록_초", "주제_최소블록", "주제_최대블록", "도착여유_초", "일반_최대블록", "반복_기간_일", "반복_횟수"],
+                   con.execute("SELECT 블록_초, 주제_최소블록, 주제_최대블록, 도착여유_초, 일반_최대블록, 반복_기간_일, 반복_횟수 FROM brief_params").fetchone()))
     stages = [list(r) for r in con.execute("SELECT 단계, 구분, 부분 FROM brief_stages ORDER BY 단계")]
     sectors = {}   # 업종 주제 ↔ 관심 종목 (sql/22 sector_map)
     for sec, code in con.execute("SELECT sector, stock_code FROM sector_map ORDER BY sector, stock_code"):

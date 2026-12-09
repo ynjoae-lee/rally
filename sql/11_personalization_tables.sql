@@ -30,6 +30,7 @@ INSERT INTO glossary VALUES
 --   주제_최대블록 주제 하나에 최대 몇 블록까지 (14 × 30초 = 7분). 대본도 주제당 14블록까지 씀
 --   도착여유_초   오프닝 인사 + 도착 안내에 남겨두는 시간. 편성 가능 시간 = 출퇴근 분 × 60 - 이 값
 --   일반_최대블록 일반 경제 브리핑(제휴 콘텐츠 자리) 블록 수 상한 (180 × 30초 = 90분)
+--   반복_기간_일, 반복_횟수 (15단계) 최근 7일 안에 같은 '개념:' 설명을 2번 이상 들었으면 그 설명 블록은 뺌
 DROP TABLE IF EXISTS brief_params;
 CREATE TABLE brief_params (
     기준일        TEXT,
@@ -37,17 +38,28 @@ CREATE TABLE brief_params (
     주제_최소블록 INTEGER,
     주제_최대블록 INTEGER,
     도착여유_초   INTEGER,
-    일반_최대블록 INTEGER
+    일반_최대블록 INTEGER,
+    반복_기간_일  INTEGER,
+    반복_횟수     INTEGER
 );
-INSERT INTO brief_params VALUES ('2026-11-30', 30, 6, 14, 45, 180);
+INSERT INTO brief_params VALUES ('2026-11-30', 30, 6, 14, 45, 180, 7, 2);
+
+-- listen_profile (15단계): 사용자의 평소 출퇴근 시간. 청취 기록을 시뮬레이션할 때 씀
+-- listen_log     (15단계): 날마다 실제로 들은 블록. 실서비스에서는 앱이 쌓고, 여기서는 run_all.py가 날짜 순으로 채움
+DROP TABLE IF EXISTS listen_profile;
+CREATE TABLE listen_profile (user_name TEXT, 분 INTEGER);
+INSERT INTO listen_profile VALUES ('연주', 30), ('민수', 20);
+DROP TABLE IF EXISTS listen_log;
+CREATE TABLE listen_log (user_name TEXT, 기준일 TEXT, topic TEXT, seq INTEGER, 개념 TEXT);
 
 -- brief_stages: 편성 우선순위. 21번 SQL이 이 순서대로 담고, 넘치면 건너뜀
---   구분: 관심(관심 종목 기업) / 시장 / 업종(관심 종목이 속한 업종) / 다른(관심 종목이 아닌 기업) / 일반(제휴 콘텐츠 자리)
+--   구분: 특별(금요일 업종 성적표) / 관심(관심 종목 기업) / 시장 / 업종(관심 종목이 속한 업종) / 다른(관심 종목이 아닌 기업) / 일반(제휴 콘텐츠 자리)
 --   부분: 최소(블록 1 ~ 주제_최소블록을 한 덩어리로) / 늘리기(그 뒤 블록을 하나씩)
 --   순서를 바꾸고 싶으면 이 표의 단계 숫자만 바꾸면 됨 (SQL 수정 불필요)
 DROP TABLE IF EXISTS brief_stages;
 CREATE TABLE brief_stages (단계 INTEGER, 구분 TEXT, 부분 TEXT, 설명 TEXT);
 INSERT INTO brief_stages VALUES
+    (0,  '특별', '최소',   '금요일 특별편(이번 주 업종 성적표)은 맨 앞에 (14단계)'),
     (1,  '관심', '최소',   '관심 기업마다 최소 3분 (어제 많이 움직인 기업부터)'),
     (2,  '시장', '최소',   '시장 브리핑 최소 3분'),
     (3,  '관심', '늘리기', '관심 기업 꼭지를 7분까지, 기업을 번갈아 30초씩'),

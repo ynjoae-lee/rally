@@ -97,7 +97,7 @@ input[type=range]{flex:1;accent-color:var(--mk);height:44px}
   <button type="button" class="copy" id="copy">메시지 복사</button>
 </section>
 
-<p class="src">대본은 수집한 공시·시세·수급·뉴스 제목·지표를 재료로 LLM이 30초 블록 단위로 썼고(숫자는 데이터 그대로, 원인은 출처를 밝혀서만), 편성은 관심 기업 3분씩 → 시장 3분 → 관심 기업 7분까지 → 시장 7분까지 → 관심 종목의 업종 → 다른 종목 → 일반 브리핑 순서로 SQL 규칙(sql/21)과 같게 계산합니다. ‘일반 경제 브리핑’은 실서비스에서 제휴 콘텐츠가 들어갈 자리입니다. 코드: <a href="https://github.com/ynjoae-lee/rally-dart-sql">github.com/ynjoae-lee/rally-dart-sql</a></p>
+<p class="src">대본은 수집한 공시·시세·수급·뉴스 제목·지표를 재료로 LLM이 30초 블록 단위로 썼고(숫자는 데이터 그대로, 원인은 출처를 밝혀서만), 편성은 (금요일이면 이번 주 업종 성적표 3분 →) 관심 기업 3분씩 → 시장 3분 → 관심 기업 7분까지 → 시장 7분까지 → 관심 종목의 업종 → 다른 종목 → 일반 브리핑 순서로 SQL 규칙(sql/21)과 같게 계산합니다. ‘일반 경제 브리핑’은 실서비스에서 제휴 콘텐츠가 들어갈 자리입니다. 코드: <a href="https://github.com/ynjoae-lee/rally-dart-sql">github.com/ynjoae-lee/rally-dart-sql</a></p>
 </div></div>
 
 <script>
@@ -109,21 +109,22 @@ const st = {d: DATA.dates.length - 1, sel: new Set(CODES), min: 20, liked: new M
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const mmss = s => `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`;
-const nm = t => t === "MARKET" ? "시장 브리핑" : t === "GENERAL" ? "일반 경제 브리핑" : t.startsWith("SECTOR_") ? t.slice(7) + " 업종" : DATA.names[t];
+const nm = t => t === "MARKET" ? "시장 브리핑" : t === "GENERAL" ? "일반 경제 브리핑" : t.startsWith("SECTOR_") ? t.slice(7) + " 업종" : t === "WEEKLY" ? "금요일 특별편 · 이번 주 업종 성적표" : DATA.names[t];
 
 /* sql/21_schedule_topics.sql과 같은 규칙. 숫자와 우선순위는 설정 표(brief_params, brief_stages)에서 */
 const CFG = DATA.cfg;
 const STAGE = {}; for (const [n, g, part] of DATA.stages) STAGE[`${g}|${part}`] = n;
-function schedule(day, sel, min){
+function schedule(day, sel, min, skip = new Set()){
   const firms = CODES.filter(c => day.topics[c]).map(c => ({c, my: sel.has(c), a: Math.abs(day.fluc[c] ?? 0)}))
     .sort((x,y) => (y.my - x.my) || (y.a - x.a));
   const rank = {}; let i = 0, j = 0;
   for (const f of firms) rank[f.c] = f.my ? ++i : 100 + (++j);
-  rank.MARKET = 80; rank.GENERAL = 999;
+  rank.MARKET = 80; rank.GENERAL = 999; rank.WEEKLY = 0;
   const blocks = [];
-  const add = (topic, group, list) => list.slice(0, CFG.주제_최대블록).forEach((b,k) => blocks.push({topic, group, seq:k+1, title:b[0], text:b[1]}));
+  const add = (topic, group, list) => list.slice(0, CFG.주제_최대블록).forEach((b,k) => { if (!skip.has(`${topic}|${k+1}`)) blocks.push({topic, group, seq:k+1, title:b[0], text:b[1]}); });
   for (const f of firms) add(f.c, f.my ? "관심" : "다른", day.topics[f.c]);
   add("MARKET", "시장", day.topics.MARKET);
+  if (day.topics.WEEKLY) add("WEEKLY", "특별", day.topics.WEEKLY);   // 금요일 특별편: 맨 앞
   // 업종 주제: 관심 종목이 속한 업종만 (sql/22 sector_map). 순서는 그 업종 관심 종목 중 가장 높은 순위
   for (const [s, codes] of Object.entries(DATA.sectors)){
     const r = codes.filter(c => sel.has(c) && rank[c] < 100).map(c => rank[c]);
@@ -146,17 +147,38 @@ function schedule(day, sel, min){
   return {picked, used: used + CFG.도착여유_초, rank};
 }
 
+/* 15단계: 반복 설명 빼기 (sql/21-0a2, sql/24와 같은 규칙)
+   이 날짜 이전 대본 날짜를 같은 관심 종목·같은 출퇴근 시간으로 매일 들었다고 보고, 들은 '개념:' 설명을 기록.
+   최근 반복_기간_일(7일) 안에 같은 개념을 반복_횟수(2번) 이상 들었으면 오늘은 그 설명 블록을 뺌 */
+const concept = t => t.startsWith("개념:") ? t.slice(3).trim() : null;
+const daysBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 86400000;
+function repeatSkip(dIdx, sel, min){
+  const log = []; let out = {skip:new Set(), names:[]};
+  for (let k = 0; k <= dIdx; k++){
+    const day = DATA.dates[k], skip = new Set(), names = [];
+    for (const [t, list] of Object.entries(day.topics)) list.forEach((b, i) => {
+      const c = concept(b[0]); if (!c) return;
+      const n = log.filter(x => x.c === c && daysBetween(x.d, day.base) > 0 && daysBetween(x.d, day.base) <= CFG.반복_기간_일).length;
+      if (n >= CFG.반복_횟수){ skip.add(`${t}|${i+1}`); names.push(c); }
+    });
+    if (k === dIdx){ out = {skip, names}; break; }
+    for (const b of schedule(day, sel, min, skip).picked){ const c = concept(b.title); if (c) log.push({c, d:day.base}); }
+  }
+  return out;
+}
+
 $("days").innerHTML = DATA.dates.map((d,i) => `<button type="button" class="chip day" data-d="${i}" aria-pressed="false">${esc(d.label)}</button>`).join("");
 $("chips").innerHTML = CODES.map(c => `<button type="button" class="chip" data-c="${c}" aria-pressed="true">${esc(DATA.names[c])}</button>`).join("");
 $("pre").innerHTML = PRESETS.map(m => `<button type="button" data-p="${m}" aria-pressed="false">${m}분</button>`).join("");
 
 let plan = null, queue = [];
-const colorOf = t => t === "MARKET" ? "var(--mk)" : t === "GENERAL" ? "var(--gn)" : t.startsWith("SECTOR_") ? "var(--sc)" : st.sel.has(t) ? "var(--my)" : "var(--ot)";
+const colorOf = t => t === "MARKET" ? "var(--mk)" : t === "GENERAL" ? "var(--gn)" : t.startsWith("SECTOR_") || t === "WEEKLY" ? "var(--sc)" : st.sel.has(t) ? "var(--my)" : "var(--ot)";
 
 function render(){
   stopTalk();
   const day = DATA.dates[st.d];
-  plan = schedule(day, st.sel, st.min);
+  const rep = repeatSkip(st.d, st.sel, st.min);
+  plan = schedule(day, st.sel, st.min, rep.skip);
   $("minv").textContent = st.min + "분"; $("min").value = st.min;
   for (const b of $("days").children) b.setAttribute("aria-pressed", +b.dataset.d === st.d);
   for (const b of $("pre").children) b.setAttribute("aria-pressed", +b.dataset.p === st.min);
@@ -169,7 +191,8 @@ function render(){
   }
   const dur = g => g.items.length * CFG.블록_초;
   $("sum").innerHTML = groups.map(g => `<span style="--k:${colorOf(g.topic)}"><b>${esc(nm(g.topic))}</b> ${mmss(dur(g))}</span>`).join("")
-    + `<span style="--k:transparent">도착 ${st.min * 60 - plan.used}초 전 종료</span>`;
+    + `<span style="--k:transparent">도착 ${st.min * 60 - plan.used}초 전 종료</span>`
+    + (rep.names.length ? `<span style="--k:transparent">매일 들었다면 최근 7일 2번 들은 설명 생략: ${esc([...new Set(rep.names)].join(", "))}</span>` : "");
   let t = CFG.도착여유_초; queue = [];
   $("run").innerHTML = groups.map(g => {
     const start = t; t += dur(g);
@@ -186,7 +209,7 @@ function render(){
         tt += CFG.블록_초; return r;
       }).join("");
     }
-    return `<section class="topic" style="--k:${colorOf(g.topic)}"><div class="th"><h3>${esc(nm(g.topic))}</h3><span>${mmss(start)}부터 · ${mmss(dur(g))}${g.topic !== "GENERAL" && g.topic !== "MARKET" && !g.topic.startsWith("SECTOR_") && !st.sel.has(g.topic) ? " · 관심 종목 외" : ""}</span></div><ol class="q">${rows}</ol></section>`;
+    return `<section class="topic" style="--k:${colorOf(g.topic)}"><div class="th"><h3>${esc(nm(g.topic))}</h3><span>${mmss(start)}부터 · ${mmss(dur(g))}${g.topic !== "GENERAL" && g.topic !== "MARKET" && !g.topic.startsWith("SECTOR_") && g.topic !== "WEEKLY" && !st.sel.has(g.topic) ? " · 관심 종목 외" : ""}</span></div><ol class="q">${rows}</ol></section>`;
   }).join("");
   renderCard();
 }
@@ -260,7 +283,9 @@ $("pbtn").addEventListener("click", () => {
     if (i >= queue.length){ mark(null); say("오늘 브리핑은 여기까지입니다. ♡ 표시한 소식은 도착 후 보내드릴게요.", stopTalk); return; }
     mark(queue[i].id); say(queue[i].say, next);
   };
-  say(`좋은 아침입니다. 도착까지 ${st.min}분, ${names} 소식부터 전해드리겠습니다.`, next);
+  const friday = plan && plan.picked.length && plan.picked[0].topic === "WEEKLY";
+  say(friday ? `좋은 아침입니다. 도착까지 ${st.min}분, 오늘은 이번 주 업종 성적표부터 살펴보고 ${names} 소식으로 넘어가겠습니다.`
+             : `좋은 아침입니다. 도착까지 ${st.min}분, ${names} 소식부터 전해드리겠습니다.`, next);
 });
 
 render();

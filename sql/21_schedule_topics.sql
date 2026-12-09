@@ -2,11 +2,11 @@
 -- 입력: script_blocks (briefing_scripts/*.json → run_all.py가 불러옴, 또는 script_blocks.csv를 import)
 --       brief_params·brief_stages·watchlist(11), price_feat(8)
 -- 규칙: brief_stages의 단계 순서대로 담고, 넘치면 건너뜀 (재귀 CTE)
---   1 관심 기업 최소 3분 → 2 시장 최소 3분 → 3 관심 기업 7분까지 → 4 시장 7분까지
+--   0 금요일 특별편(14단계, 금요일만) → 1 관심 기업 최소 3분 → 2 시장 최소 3분 → 3 관심 기업 7분까지 → 4 시장 7분까지
 --   → 5·6 관심 종목의 업종(13단계) → 7·8 다른 주요 종목 → 9·10 일반 경제 브리핑(제휴 콘텐츠 자리)
 --   최소 길이를 못 채우는 주제는 넣지 않음(늘리기 블록도 그 주제의 최소 묶음이 들어간 경우에만). 출퇴근 분 × 60 - 도착여유_초 안에서 끝냄
 -- 숫자(블록 길이, 최소·최대 블록, 여유 시간)는 모두 brief_params에서 읽음 → 여기에는 숫자를 쓰지 않음
--- 재생 순서: 관심 기업(움직임 큰 순) → 시장 → 업종 → 다른 종목 → 일반, 주제 안에서는 블록 순서대로
+-- 재생 순서: 금요일 특별편 → 관심 기업(움직임 큰 순) → 시장 → 업종 → 다른 종목 → 일반, 주제 안에서는 블록 순서대로
 --
 -- 구성
 --   21-0  plan_blocks, plan_units 표 만들기 (사용자별 '담는 단위'와 우선순위)
@@ -27,7 +27,7 @@ firms AS (
            ROW_NUMBER() OVER (PARTITION BY u.user_name
                               ORDER BY CASE WHEN w.stock_code IS NULL THEN 1 ELSE 0 END, ABS(p.fluc_rt) DESC) AS 순위
     FROM (SELECT DISTINCT s.topic FROM script_blocks s, c
-          WHERE s.기준일 = c.기준일 AND s.topic <> 'MARKET' AND s.topic NOT LIKE 'SECTOR_%') t
+          WHERE s.기준일 = c.기준일 AND s.topic NOT IN ('MARKET', 'WEEKLY') AND s.topic NOT LIKE 'SECTOR_%') t
     CROSS JOIN users u
     LEFT JOIN watchlist w ON w.user_name = u.user_name AND w.stock_code = t.topic
     JOIN price_feat p ON p.stock_code = t.topic, c
@@ -44,6 +44,11 @@ SELECT u.user_name, 'MARKET', '시장', s.seq, s.title, s.text, 80
 FROM script_blocks s, c, users u
 WHERE s.기준일 = c.기준일 AND s.topic = 'MARKET' AND s.seq <= c.주제_최대블록
 UNION ALL
+-- 금요일 특별편: 그날 대본에 WEEKLY 주제가 있으면 모든 사용자에게 맨 앞(재생순위 0)
+SELECT u.user_name, 'WEEKLY', '특별', s.seq, s.title, s.text, 0
+FROM script_blocks s, c, users u
+WHERE s.기준일 = c.기준일 AND s.topic = 'WEEKLY' AND s.seq <= c.주제_최대블록
+UNION ALL
 -- 업종 주제: 관심 종목이 속한 업종만 (sector_map, 22번). 여러 업종이면 관심 종목 순위가 높은 업종 먼저
 SELECT f.user_name, s.topic, '업종', s.seq, s.title, s.text, 90 + MIN(f.순위)
 FROM script_blocks s
@@ -54,6 +59,17 @@ GROUP BY f.user_name, s.topic, s.seq, s.title, s.text
 UNION ALL
 SELECT u.user_name, 'GENERAL', '일반', g.seq, '일반 경제 브리핑', printf('일반 경제 브리핑 %d (제휴 콘텐츠 자리)', g.seq), 999
 FROM gen g, users u;
+
+-- 21-0a2. 반복 설명 빼기 (15단계): 같은 '개념:' 설명을 최근 반복_기간_일 안에 반복_횟수 이상 들었으면 뺌
+--         listen_log = 지난 날짜들에 실제로 편성돼 들은 블록 (24번 SQL이 날마다 기록)
+DELETE FROM plan_blocks
+WHERE title LIKE '개념:%'
+  AND (SELECT COUNT(*) FROM listen_log l, brief_params c
+       WHERE l.user_name = plan_blocks.user_name
+         AND l.개념 = TRIM(SUBSTR(plan_blocks.title, INSTR(plan_blocks.title, ':') + 1))
+         AND l.기준일 < c.기준일
+         AND l.기준일 >= date(c.기준일, '-' || c.반복_기간_일 || ' days'))
+      >= (SELECT 반복_횟수 FROM brief_params);
 
 -- 21-0b. plan_units: '담는 단위'와 순서
 --   블록 1 ~ 주제_최소블록은 한 덩어리(단위블록 0), 그 뒤는 블록 하나가 한 단위

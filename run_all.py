@@ -66,7 +66,10 @@ ORDER = [
     "18_schedule_skip.sql",          # 편성: 넘치면 건너뜀 (30초 조각 방식, 비교용)
     "20_script_facts.sql",           # 대본 재료표: LLM에게 넘기는 그날의 사실
     "22_sector.sql",                 # 업종 주제: 종목 vs 업종, 재료표에 업종 줄 추가 (20 다음, 21 앞)
+    "23_weekly_sector.sql",          # 금요일 특별편: 이번 주 업종 성적표 (22 다음, 21 앞)
+    # (21 직전에 simulate_history(): 지난 날짜들을 순서대로 편성해 청취 기록을 쌓음, 15단계)
     "21_schedule_topics.sql",        # 최종 편성: 주제 + 30초 블록 (대본은 briefing_scripts/)
+    "24_listen_log.sql",             # 기준일 청취 기록 + 반복 설명을 언제 뺐는지 (15단계)
 ]
 
 # 3) 공개하지 않을 열 (뉴스 제목·브리핑 문장)
@@ -83,7 +86,7 @@ CHECKS = [
     ("뉴스(분석제외 뺀 것)",        "SELECT COUNT(*) FROM news_raw", 2483),
     ("미국 장 ↔ 한국 거래일 연결",  "SELECT COUNT(*) FROM us_overnight", 510),
     ("짧은 콘텐츠(1인 기준)",       "SELECT COUNT(*) FROM short_items", 13),  # 12단계: 국고채 금리 추가
-    ("대본 블록 (5일 × (4주제 × 14 + 2업종 × 7))", "SELECT COUNT(*) FROM script_blocks", 350),
+    ("대본 블록 (5일 × (4주제 × 14 + 2업종 × 7) + 금요일 특별편 6)", "SELECT COUNT(*) FROM script_blocks", 356),
     ("원문에서 핵심값 뽑은 공시",    "SELECT COUNT(DISTINCT rcept_no) FROM filing_facts WHERE 방식 <> '규칙실패'", 257),
 ]
 
@@ -168,6 +171,26 @@ def run_file(con, name):
     return saved, hidden
 
 
+def simulate_history(con):
+    """15단계: 기준일 이전 대본 날짜를 오래된 순으로 돌며, 그날의 편성(21)과 청취 기록(24-1)을 만든다.
+    실서비스라면 앱의 실제 재생 기록이 listen_log에 쌓이므로 필요 없는 단계."""
+    base = con.execute("SELECT 기준일 FROM brief_params").fetchone()[0]
+    days = [d for (d,) in con.execute("SELECT DISTINCT 기준일 FROM script_blocks WHERE 기준일 < ? ORDER BY 기준일", (base,))]
+    files = ["20_script_facts.sql", "22_sector.sql", "23_weekly_sector.sql", "21_schedule_topics.sql", "24_listen_log.sql"]
+    texts = {f: open(os.path.join(ROOT, "sql", f), encoding="utf-8").read() for f in files}
+    for d in days + [base]:          # 마지막에 기준일로 되돌려 재료표를 다시 만듦 (기준일 편성은 아래 ORDER에서)
+        con.execute("UPDATE brief_params SET 기준일 = ?", (d,))
+        for f in files:
+            if d == base and f in ("21_schedule_topics.sql", "24_listen_log.sql"):
+                continue
+            for stmt in statements(texts[f]):
+                if first_keyword(stmt) not in ("SELECT", "WITH", ""):
+                    con.execute(stmt)
+    con.commit()
+    n = con.execute("SELECT COUNT(*) FROM listen_log").fetchone()[0]
+    return days, n
+
+
 def main():
     t0 = time.time()
     os.makedirs(RESULTS, exist_ok=True)
@@ -191,6 +214,9 @@ def main():
 
     print("2) SQL 실행 + 3) 결과 저장")
     for name in ORDER:
+        if name == "21_schedule_topics.sql":
+            days, n = simulate_history(con)
+            print(f"   {'(청취 기록 시뮬레이션)':<30} 지난 {len(days)}일 편성 → listen_log {n:,}행")
         saved, hidden = run_file(con, name)
         note = f"결과 {len(saved)}개 저장" + (f", 비공개 {hidden}개 생략" if hidden else "")
         print(f"   {name:<32} {note}")
