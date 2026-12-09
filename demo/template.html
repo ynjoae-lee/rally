@@ -296,6 +296,7 @@ if (synth){ loadVoices(); synth.addEventListener ? synth.addEventListener("voice
 $("voice").addEventListener("change", e => { vname = e.target.value; try { localStorage.setItem(VKEY, vname); } catch(err){} });
 /* 읽기 좋게: 기호를 말로 바꾸고, 문장 단위로 끊어 읽기 (긴 문장을 한 번에 넘기면 억양이 무너지고 일부 브라우저는 중간에 끊김) */
 const spoken = t => String(t)
+  .replace(/,?\s*(Inc|Corp|Co|Ltd|LLC|Corporation)\.?(?=[\s가-힣.,()]|$)/g, "")
   .replace(/\$([\d,.]+)/g, "$1달러").replace(/%p/g, "퍼센트포인트").replace(/(\d)\s*~\s*(\d)/g, "$1에서 $2")
   .replace(/[·∙]/g, ", ").replace(/[()]/g, ", ").replace(/['‘’"“”]/g, "").replace(/\s*,\s*,/g, ",").replace(/\s{2,}/g, " ");
 function say(text, onend){
