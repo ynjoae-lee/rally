@@ -284,7 +284,7 @@ def main():
             rig = next((it for it in rel if it["양식"] == "유상증자"), None)
             buy = next((it for it in rel if it["양식"] == "타법인취득" and it["_f"].get("주체") == n), None)
             if acq and rig and buy:
-                link_note = f"이 가운데 {len(ks)}건은 한 거래를 세 단계로 나눠 낸 공시라 순서대로 전해드립니다."
+                link_note = (f"{len(ks)}건 모두" if len(ks) == len(items) else f"이 가운데 {len(ks)}건은") + " 한 거래를 단계별로 나눠 낸 공시라 순서대로 이어서 전해드립니다."
                 rig["문장"] += (f" 앞서 전한 {n} 지분 취득이 바로 이 증자에 돈을 넣는 것이고, "
                                f"모은 돈은 다음에 전할 {buy['_f'].get('대상')} 인수에 쓰입니다.")
                 buy["문장"] += f" 정리하면 {josa(it_corp(rel), '가이')} 자회사 {josa(n, '를을')} 거쳐 {buy['_f'].get('대상')}를 사들이는 구조입니다."
