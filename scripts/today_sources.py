@@ -54,7 +54,8 @@ def sec(day, log):
             time.sleep(0.2)
         except Exception as e:
             body = e.read()[:300].decode("utf-8", "replace") if hasattr(e, "read") else ""
-            log.append(f"SEC {name}: 읽기 실패 ({e}) {re.sub(r'<[^>]+>|\s+', ' ', body)[:200]}"); continue
+            body = re.sub(r"<[^>]+>|\s+", " ", body)[:200]
+            log.append(f"SEC {name}: 읽기 실패 ({e}) {body}"); continue
         r = sub["filings"]["recent"]
         n = 0
         for i, form in enumerate(r["form"]):
