@@ -35,6 +35,7 @@ jobs:
         run: python scripts/today_press.py ${DATE:+--date "$DATE"}
       - name: 해외 기업 공시(SEC)·정부 보도자료 붙이기
         env:
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
           DATE: ${{ inputs.date }}
         run: python scripts/today_sources.py ${DATE:+--date "$DATE"}
       - name: Claude가 재료를 엮어 오늘 대본 쓰기 (구독 토큰이 있을 때만)

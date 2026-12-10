@@ -10,6 +10,7 @@
 - 산업통상부 보도자료: '공공누리 1유형(출처표시)' — 출처만 밝히면 누구나 이용 가능. 게시판 목록에서 기준일 글을 읽는다.
 """
 import argparse
+import os
 import datetime
 import html
 import json
@@ -21,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "today.json"
 KST = datetime.timezone(datetime.timedelta(hours=9))
-UA = "Rally Briefing Portfolio ynjoae-lee@users.noreply.github.com"   # SEC 요구 형식: 이름 + 연락 메일
+UA = "Rally Briefing " + os.environ.get("SEC_CONTACT", "ynjoae-lee@users.noreply.github.com")   # SEC 요구 형식: 이름 + 실제 연락 메일 (GitHub Secret SEC_CONTACT)
 
 US = {"0001045810": "엔비디아", "0001318605": "테슬라"}     # CIK → 이름
 FORMS = {"8-K": "주요 사건 보고서(8-K)", "10-Q": "분기 보고서(10-Q)", "10-K": "연간 보고서(10-K)"}
