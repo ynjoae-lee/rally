@@ -212,7 +212,7 @@ function render(){
     + `<span style="--k:transparent">도착 ${st.min * 60 - plan.used}초 전 종료</span>`
     + (rep.names.length ? `<span style="--k:transparent">매일 들었다면 최근 7일 2번 들은 설명 생략: ${esc([...new Set(rep.names)].join(", "))}</span>` : "");
   let t = CFG.도착여유_초; queue = [];
-  const live = day.today ? `<div class="live"><b>오늘 브리핑</b> · ${esc(day.made)}에 DART에서 가져온 ${esc(day.mdK)} 공시(원문 숫자로 문장화)와 회사 뉴스룸 보도자료를 관심 기업 대목에 넣었습니다. ${day.n ? "" : "오늘은 관심 기업 공시·보도자료가 없습니다. "}시세·수급·뉴스 대목은 KRX·LLM API 키를 연결하면 매일 함께 만들어집니다 (지금은 공시·보도자료만). 공시·보도자료는 ‘오늘의 브리핑 듣기’를 누를 때(저장소 주인 연결 시) 새로 가져옵니다.</div>` : "";
+  const live = day.today ? `<div class="live"><b>오늘 브리핑</b> · ${esc(day.made)}에 DART에서 가져온 ${esc(day.mdK)} 공시와 회사 뉴스룸 보도자료를 ${day.ai ? "Claude가 엮어 새로 쓴 대본(자동 검수 통과)으로" : "규칙 문장으로"} 관심 기업 대목에 넣었습니다. ${day.n ? "" : "오늘은 관심 기업 공시·보도자료가 없습니다. "}시세·수급·뉴스 대목은 KRX·LLM API 키를 연결하면 매일 함께 만들어집니다 (지금은 공시·보도자료만). 공시·보도자료는 ‘오늘의 브리핑 듣기’를 누를 때(저장소 주인 연결 시) 새로 가져옵니다.</div>` : "";
   $("run").innerHTML = live + groups.map(g => {
     const start = t; t += dur(g);
     let rows;
@@ -353,7 +353,7 @@ function startTalk(){
    회사별 공시 문장이 그 회사 주제의 블록이 되고, 위와 같은 편성 규칙(관심 기업 먼저, 출퇴근 시간에 맞춰)을 탐 */
 const CODE_OF = {"현대자동차":"005380"}; for (const [c, n] of Object.entries(DATA.names)) CODE_OF[n] = c;
 const WD = "일월화수목금토";
-function putToday(t){
+function putToday(t, brief){
   const topics = {}, links = {};
   for (const x of t.items || []){
     const c = CODE_OF[x.회사]; if (!c) continue;
@@ -366,16 +366,25 @@ function putToday(t){
     (topics[c] ||= []).push([`보도자료: ${x.제목}`, x.문장]);
     (links[c] ||= []).push({p:x.출처, t:x.제목, u:x.원문});
   }
+  // Claude가 재료를 엮어 쓴 대본(docs/today_brief.json, 자동 검수 통과본)이 있으면 그걸로 대목을 채움
+  const ai = brief && brief.기준일 === t.기준일 && (brief.blocks || []).length;
+  if (ai){
+    for (const k of Object.keys(topics)) delete topics[k];
+    for (const b of brief.blocks) (topics[b.topic] ||= []).push([b.title, b.text]);
+  }
   const d = new Date(t.기준일 + "T00:00:00+09:00"), md = `${d.getMonth()+1}/${d.getDate()}`;
   const day = {base:t.기준일, label:`오늘 · ${md}(${WD[d.getDay()]}) 공시`, today:true, fluc:{}, topics, links,
-               made:t.생성, mdK:`${d.getMonth()+1}월 ${d.getDate()}일`, n:(t.items || []).length + (t.보도자료 || []).length};
+               made:t.생성, mdK:`${d.getMonth()+1}월 ${d.getDate()}일`, n:(t.items || []).length + (t.보도자료 || []).length, ai:!!ai};
   const k = DATA.dates.findIndex(x => x.today);
   if (k >= 0) DATA.dates[k] = day; else DATA.dates.push(day);
   $("days").innerHTML = DATA.dates.map((d,i) => `<button type="button" class="chip day" data-d="${i}" aria-pressed="false">${esc(d.label)}</button>`).join("");
   st.d = DATA.dates.length - 1; st.liked.clear(); render();
 }
 async function loadToday(){
-  try { const r = await fetch("today.json", {cache:"no-store"}); if (!r.ok) throw 0; putToday(await r.json()); } catch(e){}
+  let t, b = null;
+  try { const r = await fetch("today.json", {cache:"no-store"}); if (!r.ok) throw 0; t = await r.json(); } catch(e){ return; }
+  try { const r = await fetch("today_brief.json", {cache:"no-store"}); if (r.ok) b = await r.json(); } catch(e){}
+  putToday(t, b);
 }
 
 /* 저장소 주인만: 듣기 버튼 → GitHub API로 공시 가져오기(workflow_dispatch) 실행 → 새 today.json이 커밋되면 바로 읽어 편성.
@@ -402,7 +411,9 @@ async function refreshToday(){
       const f = await gh("contents/docs/today.json?ref=main", {raw:true, cache:"no-store"});
       if (!f.ok) continue;
       const t = await f.json();
-      if (t.생성 !== before){ putToday(t); $("pnote").textContent = `${t.생성}에 새로 가져온 공시로 들려드려요.`; return true; }
+      if (t.생성 !== before){
+        let b = null; try { const g = await gh("contents/docs/today_brief.json?ref=main", {raw:true, cache:"no-store"}); if (g.ok) b = await g.json(); } catch(e){}
+        putToday(t, b); $("pnote").textContent = `${t.생성}에 새로 가져온 공시로 들려드려요.`; return true; }
     }
   } catch(e){ console.warn(e); }
   return false;
