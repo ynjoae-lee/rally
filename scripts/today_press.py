@@ -55,6 +55,17 @@ def first_sentence(text, limit=120):
     return s if len(s) <= limit else s[:limit].rsplit(" ", 1)[0] + "…"
 
 
+def polite(s):
+    """보도자료의 '~했다.' 체를 브리핑의 '~했습니다.' 체로 (끝 문장 하나만)"""
+    rules = [("했다.", "했습니다."), ("됐다.", "됐습니다."), ("있다.", "있습니다."), ("었다.", "었습니다."),
+             ("았다.", "았습니다."), ("였다.", "였습니다."), ("한다.", "합니다."), ("된다.", "됩니다."),
+             ("이다.", "입니다."), ("밝혔다.", "밝혔습니다.")]
+    for a, b in rules:
+        if s.endswith(a):
+            return s[: -len(a)] + b
+    return s
+
+
 def items_of(xml_bytes):
     root = ET.fromstring(xml_bytes)
     for it in root.iter("item"):
@@ -84,10 +95,11 @@ def main():
                 log.append(f"{corp}: {u} 읽기 실패 ({e.__class__.__name__}: {e})")
         got.sort(key=lambda x: x["date"])
         for x in got[:MAX_PER_CORP]:
-            s = f"{josa(src)} '{x['title']}' 소식을 올렸습니다."
             lead = first_sentence(x["desc"])
-            if lead and lead not in x["title"]:
-                s += f" 첫 문장은 이렇습니다. {lead}"
+            if lead and lead not in x["title"] and lead.endswith("."):
+                s = f"{src}에 올라온 소식입니다. {polite(lead)}"
+            else:
+                s = f"{josa(src)} '{x['title']}' 소식을 올렸습니다."
             press.append({"회사": corp, "제목": x["title"], "출처": src, "문장": s, "원문": x["link"],
                           "시각": x["date"].strftime("%H:%M")})
         log.append(f"{corp}: {len(got)}건 (사용 {min(len(got), MAX_PER_CORP)}건)")
