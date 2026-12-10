@@ -46,6 +46,29 @@ def text_of(h, limit):
     return t[:limit]
 
 
+FACTS = {"Revenues": "매출", "RevenueFromContractWithCustomerExcludingAssessedTax": "매출",
+         "OperatingIncomeLoss": "영업이익", "NetIncomeLoss": "순이익"}
+_facts = {}
+
+
+def xbrl_summary(cik, accn):
+    """보고서(accn)에 실린 이번 분기 숫자: 매출·영업이익·순이익 (단위: 백만 달러)"""
+    if cik not in _facts:
+        _facts[cik] = json.loads(get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json", UA))["facts"].get("us-gaap", {})
+    got = {}
+    for tag, ko in FACTS.items():
+        if ko in got or tag not in _facts[cik]:
+            continue
+        rows = [x for x in _facts[cik][tag]["units"].get("USD", []) if x.get("accn") == accn and x.get("start")]
+        if not rows:
+            continue
+        # 이번 보고서의 '가장 최근, 가장 짧은 기간'(분기) 값
+        rows.sort(key=lambda x: (x["end"], -(datetime.date.fromisoformat(x["end"]) - datetime.date.fromisoformat(x["start"])).days))
+        x = rows[-1]
+        got[ko] = f"{ko} {x['val'] / 1e6:,.0f}백만 달러({x['start']}~{x['end']})"
+    return "XBRL: " + ", ".join(got.values()) if got else ""
+
+
 def sec(day, log):
     days = {(day - datetime.timedelta(days=1)).isoformat(), day.isoformat()}
     out = []
@@ -74,6 +97,14 @@ def sec(day, log):
                 time.sleep(0.2)
             except Exception as e:
                 log.append(f"SEC {name}: 첨부 읽기 실패 ({e})")
+            try:
+                if not body and form == "8-K":       # 보도자료 첨부가 없으면 8-K 본문 앞부분
+                    body = text_of(get(link, UA), 3000)
+                if form in ("10-Q", "10-K"):         # 보고서는 XBRL 핵심 숫자만 (매출·영업이익·순이익)
+                    body = xbrl_summary(cik, r["accessionNumber"][i]) or body
+                time.sleep(0.2)
+            except Exception as e:
+                log.append(f"SEC {name}: 본문 읽기 실패 ({e})")
             s = f"{name}가 미국 증권거래위원회에 {FORMS[form]}를 냈습니다." + (f" 항목은 {', '.join(items)}입니다." if items else "")
             out.append({"회사": name, "양식": form, "항목": items, "제출일(미국)": r["filingDate"][i],
                         "문장": s, "본문": body, "원문": link, "출처": "SEC EDGAR"})
