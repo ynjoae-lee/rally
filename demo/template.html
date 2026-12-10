@@ -67,6 +67,9 @@ input[type=range]{flex:1;accent-color:var(--mk);height:44px}
 @media(max-width:860px){.ctl{grid-template-columns:minmax(0,1fr)}}
 .vsel{display:inline-flex;gap:6px;align-items:center}.vsel select{font:inherit;font-size:13px;max-width:15em;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:inherit}
 .vhint{margin:-4px 0 14px;font-size:12.5px}
+.own{margin:-6px 0 16px;font-size:13px;color:var(--mute)}.own summary{cursor:pointer}.own .tok{display:flex;gap:6px;flex-wrap:wrap}
+.own input{flex:1;min-width:12em;font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:inherit}
+.own button{font:inherit;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit}
 .live{margin:0 0 14px;padding:12px 14px;border:1px dashed var(--line);border-radius:12px;font-size:14px}
 .live a{color:var(--mute)}
 .tq{margin:8px 0 0;padding:0;list-style:none}
@@ -93,11 +96,15 @@ input[type=range]{flex:1;accent-color:var(--mk);height:44px}
 
 <div class="sum" id="sum"></div>
 <div class="play">
-  <button type="button" class="pbtn" id="pbtn">▶ 브리핑 듣기</button>
+  <button type="button" class="pbtn" id="pbtn">▶ 오늘의 브리핑 듣기</button>
   <label class="vsel"><span class="lab">목소리</span><select id="voice"><option value="">불러오는 중…</option></select></label>
   <span class="note" id="pnote">마음에 드는 대목에 ♡를 누르면 도착 후 요약에 담깁니다.</span>
 </div>
 <p class="note vhint" id="vhint"></p>
+<details class="own" id="own"><summary id="ownsum">저장소 주인: 듣기 버튼으로 오늘 공시까지 가져오기</summary>
+  <p class="note">GitHub에서 만든 <b>Fine-grained 토큰</b>(이 저장소만, Actions 읽기·쓰기 + Contents 읽기)을 이 브라우저에만 저장합니다. 저장하면 ‘오늘의 브리핑 듣기’를 누를 때 공시 가져오기(Run workflow)가 자동으로 실행되고, 1분쯤 뒤 새 공시로 브리핑이 시작됩니다. 토큰은 GitHub 말고 어디에도 보내지 않습니다.</p>
+  <div class="tok"><input type="password" id="tok" autocomplete="off" placeholder="github_pat_…" aria-label="GitHub 토큰"><button type="button" id="toksave">저장</button><button type="button" id="tokdel">지우기</button></div>
+</details>
 
 <div id="run"></div>
 
@@ -205,7 +212,7 @@ function render(){
     + `<span style="--k:transparent">도착 ${st.min * 60 - plan.used}초 전 종료</span>`
     + (rep.names.length ? `<span style="--k:transparent">매일 들었다면 최근 7일 2번 들은 설명 생략: ${esc([...new Set(rep.names)].join(", "))}</span>` : "");
   let t = CFG.도착여유_초; queue = [];
-  const live = day.today ? `<div class="live"><b>오늘 브리핑</b> · ${esc(day.made)}에 DART에서 가져온 ${esc(day.mdK)} 공시를 원문 숫자로 문장화해 관심 기업 대목에 넣었습니다. ${day.n ? "" : "오늘은 관심 기업 공시가 없습니다. "}시세·수급·뉴스 대목은 KRX·LLM API 키를 연결하면 매일 함께 만들어집니다 (지금은 공시만). <a href="https://github.com/ynjoae-lee/rally/actions/workflows/today_filings.yml" target="_blank" rel="noopener">공시 새로 가져오기 (저장소 주인만)</a></div>` : "";
+  const live = day.today ? `<div class="live"><b>오늘 브리핑</b> · ${esc(day.made)}에 DART에서 가져온 ${esc(day.mdK)} 공시를 원문 숫자로 문장화해 관심 기업 대목에 넣었습니다. ${day.n ? "" : "오늘은 관심 기업 공시가 없습니다. "}시세·수급·뉴스 대목은 KRX·LLM API 키를 연결하면 매일 함께 만들어집니다 (지금은 공시만). 공시는 ‘오늘의 브리핑 듣기’를 누를 때(저장소 주인 연결 시) 새로 가져옵니다.</div>` : "";
   $("run").innerHTML = live + groups.map(g => {
     const start = t; t += dur(g);
     let rows;
@@ -275,7 +282,7 @@ function mark(id){
 function stopTalk(){
   if (synth) synth.cancel();
   talking = false; mark(null);
-  const b = $("pbtn"); if (b){ b.textContent = "▶ 브리핑 듣기"; b.classList.remove("stop"); }
+  const b = $("pbtn"); if (b){ b.textContent = "▶ 오늘의 브리핑 듣기"; b.classList.remove("stop"); }
 }
 /* 목소리: 브라우저·OS가 가진 한국어 음성 중 자연스러운 것(Premium·향상·Natural·Online·Google)을 먼저 고르고, 직접 바꿀 수도 있게 */
 const VKEY = "rally.voice";
@@ -311,9 +318,20 @@ function say(text, onend){
   };
   one();
 }
-$("pbtn").addEventListener("click", () => {
+$("pbtn").addEventListener("click", async () => {
   if (!synth){ $("pnote").textContent = "이 브라우저는 음성 읽기를 지원하지 않아요. 대본으로 확인해 주세요."; return; }
-  if (talking){ stopTalk(); return; }
+  if (talking || busy){ busy = false; stopTalk(); return; }
+  if (DATA.dates[st.d].today && token() && stale()){
+    busy = true; $("pbtn").textContent = "■ 멈추기"; $("pbtn").classList.add("stop");
+    talking = true; say("좋은 아침입니다. 오늘 나온 공시를 먼저 가져오고 있어요. 1분쯤 걸립니다.", () => {});
+    const ok = await refreshToday();
+    if (!busy) return;
+    busy = false;
+    if (!ok) $("pnote").textContent = "공시를 새로 가져오지 못해 마지막으로 가져온 공시로 들려드려요.";
+  }
+  startTalk();
+});
+function startTalk(){
   talking = true; $("pbtn").textContent = "■ 멈추기"; $("pbtn").classList.add("stop");
   const names = CODES.filter(c => st.sel.has(c)).map(c => DATA.names[c]).join(", ");
   let i = -1;
@@ -329,15 +347,13 @@ $("pbtn").addEventListener("click", () => {
   say(day.today ? (nf ? `좋은 아침입니다. 도착까지 ${st.min}분, ${day.mdK} 나온 관심 기업 공시 ${nf}건부터 전해드리겠습니다.` : `좋은 아침입니다. 도착까지 ${st.min}분, ${day.mdK}에는 관심 기업 공시가 없었습니다.`)
   : friday ? `좋은 아침입니다. 도착까지 ${st.min}분, 오늘은 이번 주 업종 성적표부터 살펴보고 ${names} 소식으로 넘어가겠습니다.`
              : `좋은 아침입니다. 도착까지 ${st.min}분, ${names} 소식부터 전해드리겠습니다.`, next);
-});
+}
 
 /* 오늘: scripts/today_filings.py가 만든 today.json(Actions 'Run workflow'로만 갱신)을 브리핑 날짜 하나로 넣음.
    회사별 공시 문장이 그 회사 주제의 블록이 되고, 위와 같은 편성 규칙(관심 기업 먼저, 출퇴근 시간에 맞춰)을 탐 */
 const CODE_OF = {"현대자동차":"005380"}; for (const [c, n] of Object.entries(DATA.names)) CODE_OF[n] = c;
 const WD = "일월화수목금토";
-async function loadToday(){
-  let t;
-  try { const r = await fetch("today.json", {cache:"no-store"}); if (!r.ok) throw 0; t = await r.json(); } catch(e){ return; }
+function putToday(t){
   const topics = {}, links = {};
   for (const x of t.items || []){
     const c = CODE_OF[x.회사]; if (!c) continue;
@@ -346,11 +362,50 @@ async function loadToday(){
     (links[c] ||= []).push({p:"DART", t:x.공시, u:x.원문});
   }
   const d = new Date(t.기준일 + "T00:00:00+09:00"), md = `${d.getMonth()+1}/${d.getDate()}`;
-  DATA.dates.push({base:t.기준일, label:`오늘 · ${md}(${WD[d.getDay()]}) 공시`, today:true, fluc:{}, topics, links,
-                   made:t.생성, mdK:`${d.getMonth()+1}월 ${d.getDate()}일`, n:(t.items || []).length});
+  const day = {base:t.기준일, label:`오늘 · ${md}(${WD[d.getDay()]}) 공시`, today:true, fluc:{}, topics, links,
+               made:t.생성, mdK:`${d.getMonth()+1}월 ${d.getDate()}일`, n:(t.items || []).length};
+  const k = DATA.dates.findIndex(x => x.today);
+  if (k >= 0) DATA.dates[k] = day; else DATA.dates.push(day);
   $("days").innerHTML = DATA.dates.map((d,i) => `<button type="button" class="chip day" data-d="${i}" aria-pressed="false">${esc(d.label)}</button>`).join("");
   st.d = DATA.dates.length - 1; st.liked.clear(); render();
 }
+async function loadToday(){
+  try { const r = await fetch("today.json", {cache:"no-store"}); if (!r.ok) throw 0; putToday(await r.json()); } catch(e){}
+}
+
+/* 저장소 주인만: 듣기 버튼 → GitHub API로 공시 가져오기(workflow_dispatch) 실행 → 새 today.json이 커밋되면 바로 읽어 편성.
+   AI는 쓰지 않음 (DART 원문 → 규칙 문장). 토큰은 이 브라우저 localStorage에만 */
+const REPO = "ynjoae-lee/rally", TKEY = "rally.gh";
+let busy = false;
+const token = () => { try { return localStorage.getItem(TKEY) || ""; } catch(e){ return ""; } };
+const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+function stale(){
+  const t = DATA.dates.find(x => x.today);
+  if (!t || t.base !== kstToday()) return true;
+  return (Date.now() - Date.parse(t.made.replace(" ", "T") + ":00+09:00")) > 20 * 60e3;   // 20분 안에 가져왔으면 그대로
+}
+const gh = (path, opt = {}) => fetch(`https://api.github.com/repos/${REPO}/${path}`, {...opt,
+  headers: {"Authorization": `Bearer ${token()}`, "Accept": opt.raw ? "application/vnd.github.raw+json" : "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(opt.headers || {})}});
+async function refreshToday(){
+  const before = (DATA.dates.find(x => x.today) || {}).made;
+  $("pnote").textContent = "오늘 공시를 DART에서 가져오는 중… (GitHub Actions, 보통 1분 안팎)";
+  try {
+    const r = await gh("actions/workflows/today_filings.yml/dispatches", {method:"POST", body: JSON.stringify({ref:"main"})});
+    if (r.status !== 204) throw new Error(`실행 요청 실패 ${r.status}`);
+    for (let k = 0; k < 24 && busy; k++){          // 10초마다 최대 4분
+      await new Promise(ok => setTimeout(ok, 10000));
+      const f = await gh("contents/docs/today.json?ref=main", {raw:true, cache:"no-store"});
+      if (!f.ok) continue;
+      const t = await f.json();
+      if (t.생성 !== before){ putToday(t); $("pnote").textContent = `${t.생성}에 새로 가져온 공시로 들려드려요.`; return true; }
+    }
+  } catch(e){ console.warn(e); }
+  return false;
+}
+function ownUI(){ $("ownsum").textContent = token() ? "저장소 주인: 연결됨 · 듣기를 누르면 오늘 공시부터 가져옵니다" : "저장소 주인: 듣기 버튼으로 오늘 공시까지 가져오기"; }
+$("toksave").addEventListener("click", () => { const v = $("tok").value.trim(); if (!v) return; try { localStorage.setItem(TKEY, v); } catch(e){} $("tok").value = ""; ownUI(); });
+$("tokdel").addEventListener("click", () => { try { localStorage.removeItem(TKEY); } catch(e){} ownUI(); });
+ownUI();
 render();
 loadToday();
 }
