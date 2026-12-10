@@ -35,6 +35,8 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          show_full_output: true
           prompt: "scripts/today_rules.md 규칙을 읽고, docs/today.json 재료로 docs/today_brief.json 파일을 써 줘. 다른 파일은 건드리지 마."
           claude_args: |
             --max-turns 6
@@ -42,7 +44,11 @@ jobs:
       - name: 대본 자동 검수 (실패하면 규칙 문장으로)
         run: python scripts/verify_today_brief.py
       - name: docs/today.json 올리기 (데모 페이지에 반영)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          git config --local --unset-all http.https://github.com/.extraheader || true
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/today.json; [ -f docs/today_brief.json ] && git add docs/today_brief.json || git rm -q --cached --ignore-unmatch docs/today_brief.json
