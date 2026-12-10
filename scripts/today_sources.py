@@ -52,7 +52,7 @@ _facts = {}
 
 
 def xbrl_summary(cik, accn):
-    """보고서(accn)에 실린 이번 분기 숫자: 매출·영업이익·순이익 (단위: 백만 달러)"""
+    """보고서(accn)에 실린 이번 분기 숫자: 매출·영업이익·순이익 (단위: 억 달러, 소수 첫째 자리)"""
     if cik not in _facts:
         _facts[cik] = json.loads(get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json", UA))["facts"].get("us-gaap", {})
     got = {}
@@ -65,7 +65,7 @@ def xbrl_summary(cik, accn):
         # 이번 보고서의 '가장 최근, 가장 짧은 기간'(분기) 값
         rows.sort(key=lambda x: (x["end"], -(datetime.date.fromisoformat(x["end"]) - datetime.date.fromisoformat(x["start"])).days))
         x = rows[-1]
-        got[ko] = f"{ko} {x['val'] / 1e6:,.0f}백만 달러({x['start']}~{x['end']})"
+        got[ko] = f"{ko} {x['val'] / 1e8:,.1f}억 달러({x['start']}~{x['end']})"
     return "XBRL: " + ", ".join(got.values()) if got else ""
 
 
