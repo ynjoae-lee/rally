@@ -7,6 +7,10 @@ on:
       date:
         description: "날짜 (YYYY-MM-DD). 비우면 오늘(한국 시간)"
         required: false
+      claude:
+        description: "Claude로 대본 쓰기 (끄면 재료만 새로 모음)"
+        type: boolean
+        default: true
 permissions:
   contents: write
   id-token: write
@@ -34,7 +38,7 @@ jobs:
           DATE: ${{ inputs.date }}
         run: python scripts/today_sources.py ${DATE:+--date "$DATE"}
       - name: Claude가 재료를 엮어 오늘 대본 쓰기 (구독 토큰이 있을 때만)
-        if: env.HAS_CLAUDE == 'true'
+        if: env.HAS_CLAUDE == 'true' && inputs.claude != false
         continue-on-error: true
         uses: anthropics/claude-code-action@v1
         with:

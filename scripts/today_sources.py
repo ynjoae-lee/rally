@@ -53,7 +53,8 @@ def sec(day, log):
             sub = json.loads(get(f"https://data.sec.gov/submissions/CIK{cik}.json", UA))
             time.sleep(0.2)
         except Exception as e:
-            log.append(f"SEC {name}: 읽기 실패 ({e})"); continue
+            body = e.read()[:300].decode("utf-8", "replace") if hasattr(e, "read") else ""
+            log.append(f"SEC {name}: 읽기 실패 ({e}) {re.sub(r'<[^>]+>|\s+', ' ', body)[:200]}"); continue
         r = sub["filings"]["recent"]
         n = 0
         for i, form in enumerate(r["form"]):
