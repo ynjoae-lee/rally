@@ -16,7 +16,8 @@ TOPICS = {"005930", "000660", "005380", "MARKET"}
 
 
 def nums(t):
-    return {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", t)}
+    return {n.replace(",", "").rstrip("0").rstrip(".") if "." in n else n.replace(",", "")
+            for n in re.findall(r"\d[\d,]*(?:\.\d+)?", t)}
 
 
 def longest_common(a, b):
@@ -38,6 +39,8 @@ def main():
     src = json.loads(SRC.read_text(encoding="utf-8"))
     mats = {i: x["문장"] for i, x in enumerate(src.get("items", []))}
     mats.update({100 + i: x["문장"] for i, x in enumerate(src.get("보도자료", []))})
+    mats.update({200 + i: x["문장"] + " " + x.get("본문", "") for i, x in enumerate(src.get("해외공시", []))})
+    mats.update({300 + i: x["문장"] + " " + x.get("본문", "") for i, x in enumerate(src.get("정부자료", []))})
     all_nums = set().union(*(nums(t) for t in mats.values())) if mats else set()
     errs = []
     try:

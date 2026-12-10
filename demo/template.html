@@ -366,6 +366,10 @@ function putToday(t, brief){
     (topics[c] ||= []).push([`보도자료: ${x.제목}`, x.문장]);
     (links[c] ||= []).push({p:x.출처, t:x.제목, u:x.원문});
   }
+  for (const x of [...(t.해외공시 || []), ...(t.정부자료 || [])]){   // 규칙 문장일 때: 시장 대목에
+    (topics.MARKET ||= []).push([x.기관 ? `정책: ${x.제목}` : `해외: ${x.회사} ${x.양식}`, x.문장]);
+    (links.MARKET ||= []).push({p:x.출처, t:x.제목 || `${x.회사} ${x.양식}`, u:x.원문});
+  }
   // Claude가 재료를 엮어 쓴 대본(docs/today_brief.json, 자동 검수 통과본)이 있으면 그걸로 대목을 채움
   const ai = brief && brief.기준일 === t.기준일 && (brief.blocks || []).length;
   if (ai){
@@ -374,7 +378,7 @@ function putToday(t, brief){
   }
   const d = new Date(t.기준일 + "T00:00:00+09:00"), md = `${d.getMonth()+1}/${d.getDate()}`;
   const day = {base:t.기준일, label:`오늘 · ${md}(${WD[d.getDay()]}) 공시`, today:true, fluc:{}, topics, links,
-               made:t.생성, mdK:`${d.getMonth()+1}월 ${d.getDate()}일`, n:(t.items || []).length + (t.보도자료 || []).length, ai:!!ai};
+               made:t.생성, mdK:`${d.getMonth()+1}월 ${d.getDate()}일`, n:(t.items || []).length + (t.보도자료 || []).length + (t.해외공시 || []).length + (t.정부자료 || []).length, ai:!!ai};
   const k = DATA.dates.findIndex(x => x.today);
   if (k >= 0) DATA.dates[k] = day; else DATA.dates.push(day);
   $("days").innerHTML = DATA.dates.map((d,i) => `<button type="button" class="chip day" data-d="${i}" aria-pressed="false">${esc(d.label)}</button>`).join("");
