@@ -50,16 +50,27 @@ def main():
         assert blocks, "블록 없음"
     except Exception as e:
         errs.append(f"형식 오류: {e}"); blocks = []
+    bad = set()
     for k, x in enumerate(blocks):
         t, tag = x.get("text", ""), f"#{k} {x.get('topic')} {x.get('title')}"
-        if x.get("topic") not in TOPICS: errs.append(f"{tag}: topic 값이 이상함")
-        if not 60 <= len(t) <= 220: errs.append(f"{tag}: 길이 {len(t)}자")
-        if not x.get("sources") or any(s not in mats for s in x["sources"]): errs.append(f"{tag}: 근거 번호 이상 {x.get('sources')}")
-        if any(w in t for w in BANNED): errs.append(f"{tag}: 금지 표현")
+        e = []
+        if x.get("topic") not in TOPICS: e.append("topic 값이 이상함")
+        if not 60 <= len(t) <= 220: e.append(f"길이 {len(t)}자")
+        if not x.get("sources") or any(s not in mats for s in x["sources"]): e.append(f"근거 번호 이상 {x.get('sources')}")
+        if any(w in t for w in BANNED): e.append("금지 표현")
         extra = {n for n in nums(t) if n not in all_nums and not (len(n) == 1)}
-        if extra: errs.append(f"{tag}: 재료에 없는 숫자 {sorted(extra)}")
+        if extra: e.append(f"재료에 없는 숫자 {sorted(extra)}")
         lc = max((longest_common(t, m) for m in mats.values()), default=0)
-        if lc >= 40: errs.append(f"{tag}: 재료 문장과 {lc}자 연속 같음 (그대로 옮김)")
+        if lc >= 40: e.append(f"재료 문장과 {lc}자 연속 같음 (그대로 옮김)")
+        if e:
+            bad.add(k); print(f"  블록 뺌 {tag}: " + "; ".join(e))
+    if blocks and not errs and bad:            # 걸린 블록만 빼고 나머지는 살림
+        b["blocks"] = [x for k, x in enumerate(blocks) if k not in bad]
+        if not b["blocks"]:
+            errs.append("남은 블록 없음")
+        else:
+            OUT.write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
+            print(f"검수: {len(bad)}개 블록 빼고 {len(b['blocks'])}개 통과"); return 0
     if errs:
         print("검수 실패 → 대본 버리고 규칙 문장 사용"); print("\n".join("  " + e for e in errs))
         OUT.unlink(); return 0

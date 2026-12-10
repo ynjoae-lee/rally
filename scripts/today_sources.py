@@ -102,7 +102,7 @@ def sec(day, log):
                     full = text_of(get(link, UA), 20000)
                     k = full.lower().find("emerging growth")             # 표지(회사 정보·체크박스) 건너뛰기
                     m = re.search(r"Item\s+[1-8]\.\d\d", full[max(k, 0):])
-                    body = full[max(k, 0) + m.start():][:3000] if m else full[:3000]
+                    body = full[max(k, 0) + m.start():][:5000] if m else full[:5000]
                 if form in ("10-Q", "10-K"):         # 보고서는 XBRL 핵심 숫자만 (매출·영업이익·순이익)
                     body = xbrl_summary(cik, r["accessionNumber"][i]) or body
                 time.sleep(0.2)
