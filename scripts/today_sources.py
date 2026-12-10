@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "today.json"
 KST = datetime.timezone(datetime.timedelta(hours=9))
-UA = "Rally portfolio project (github.com/ynjoae-lee/rally) rally-briefing@users.noreply.github.com"
+UA = "Rally Briefing Portfolio ynjoae-lee@users.noreply.github.com"   # SEC 요구 형식: 이름 + 연락 메일
 
 US = {"0001045810": "엔비디아", "0001318605": "테슬라"}     # CIK → 이름
 FORMS = {"8-K": "주요 사건 보고서(8-K)", "10-Q": "분기 보고서(10-Q)", "10-K": "연간 보고서(10-K)"}
@@ -33,7 +33,7 @@ GOV = [("산업통상부", "https://www.motir.go.kr/kor/article/ATCL3f49a5a8c",
 
 
 def get(url, ua="Mozilla/5.0 (rally portfolio; github.com/ynjoae-lee/rally)"):
-    req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept-Encoding": "identity"})
+    req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept-Encoding": "identity", "Accept": "application/json, text/html"})
     with urllib.request.urlopen(req, timeout=25) as r:
         return r.read().decode("utf-8", "replace")
 
