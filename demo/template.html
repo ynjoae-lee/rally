@@ -212,7 +212,7 @@ function render(){
     + `<span style="--k:transparent">도착 ${st.min * 60 - plan.used}초 전 종료</span>`
     + (rep.names.length ? `<span style="--k:transparent">매일 들었다면 최근 7일 2번 들은 설명 생략: ${esc([...new Set(rep.names)].join(", "))}</span>` : "");
   let t = CFG.도착여유_초; queue = [];
-  const live = day.today ? `<div class="live"><b>오늘 브리핑</b> · ${esc(day.made)}에 DART에서 가져온 ${esc(day.mdK)} 공시를 원문 숫자로 문장화해 관심 기업 대목에 넣었습니다. ${day.n ? "" : "오늘은 관심 기업 공시가 없습니다. "}시세·수급·뉴스 대목은 KRX·LLM API 키를 연결하면 매일 함께 만들어집니다 (지금은 공시만). 공시는 ‘오늘의 브리핑 듣기’를 누를 때(저장소 주인 연결 시) 새로 가져옵니다.</div>` : "";
+  const live = day.today ? `<div class="live"><b>오늘 브리핑</b> · ${esc(day.made)}에 DART에서 가져온 ${esc(day.mdK)} 공시(원문 숫자로 문장화)와 회사 뉴스룸 보도자료를 관심 기업 대목에 넣었습니다. ${day.n ? "" : "오늘은 관심 기업 공시·보도자료가 없습니다. "}시세·수급·뉴스 대목은 KRX·LLM API 키를 연결하면 매일 함께 만들어집니다 (지금은 공시·보도자료만). 공시·보도자료는 ‘오늘의 브리핑 듣기’를 누를 때(저장소 주인 연결 시) 새로 가져옵니다.</div>` : "";
   $("run").innerHTML = live + groups.map(g => {
     const start = t; t += dur(g);
     let rows;
@@ -338,13 +338,13 @@ function startTalk(){
   const next = () => {
     if (!talking) return;
     i++;
-    if (i >= queue.length){ mark(null); say((day.today ? "공시 원문은 DART에서 확인하실 수 있고, 투자 권유가 아닌 정리입니다. " : "") + "오늘 브리핑은 여기까지입니다. ♡ 표시한 소식은 도착 후 보내드릴게요.", stopTalk); return; }
+    if (i >= queue.length){ mark(null); say((day.today ? "원문은 DART와 각 회사 뉴스룸에서 확인하실 수 있고, 투자 권유가 아닌 정리입니다. " : "") + "오늘 브리핑은 여기까지입니다. ♡ 표시한 소식은 도착 후 보내드릴게요.", stopTalk); return; }
     mark(queue[i].id); say(queue[i].say, next);
   };
   const day = DATA.dates[st.d];
   const friday = plan && plan.picked.length && plan.picked[0].topic === "WEEKLY";
   const nf = day.today ? plan.picked.filter(b => b.topic in DATA.names).length : 0;
-  say(day.today ? (nf ? `좋은 아침입니다. 도착까지 ${st.min}분, ${day.mdK} 나온 관심 기업 공시 ${nf}건부터 전해드리겠습니다.` : `좋은 아침입니다. 도착까지 ${st.min}분, ${day.mdK}에는 관심 기업 공시가 없었습니다.`)
+  say(day.today ? (nf ? `좋은 아침입니다. 도착까지 ${st.min}분, ${day.mdK} 나온 관심 기업 공시와 보도자료 ${nf}건부터 전해드리겠습니다.` : `좋은 아침입니다. 도착까지 ${st.min}분, ${day.mdK}에는 관심 기업 공시나 보도자료가 없었습니다.`)
   : friday ? `좋은 아침입니다. 도착까지 ${st.min}분, 오늘은 이번 주 업종 성적표부터 살펴보고 ${names} 소식으로 넘어가겠습니다.`
              : `좋은 아침입니다. 도착까지 ${st.min}분, ${names} 소식부터 전해드리겠습니다.`, next);
 }
@@ -361,9 +361,14 @@ function putToday(t){
     (topics[c] ||= []).push([`공시: ${short}`, x.문장]);
     (links[c] ||= []).push({p:"DART", t:x.공시, u:x.원문});
   }
+  for (const x of t.보도자료 || []){       // 회사 뉴스룸 보도자료 (scripts/today_press.py): 공시 다음에
+    const c = CODE_OF[x.회사]; if (!c) continue;
+    (topics[c] ||= []).push([`보도자료: ${x.제목}`, x.문장]);
+    (links[c] ||= []).push({p:x.출처, t:x.제목, u:x.원문});
+  }
   const d = new Date(t.기준일 + "T00:00:00+09:00"), md = `${d.getMonth()+1}/${d.getDate()}`;
   const day = {base:t.기준일, label:`오늘 · ${md}(${WD[d.getDay()]}) 공시`, today:true, fluc:{}, topics, links,
-               made:t.생성, mdK:`${d.getMonth()+1}월 ${d.getDate()}일`, n:(t.items || []).length};
+               made:t.생성, mdK:`${d.getMonth()+1}월 ${d.getDate()}일`, n:(t.items || []).length + (t.보도자료 || []).length};
   const k = DATA.dates.findIndex(x => x.today);
   if (k >= 0) DATA.dates[k] = day; else DATA.dates.push(day);
   $("days").innerHTML = DATA.dates.map((d,i) => `<button type="button" class="chip day" data-d="${i}" aria-pressed="false">${esc(d.label)}</button>`).join("");

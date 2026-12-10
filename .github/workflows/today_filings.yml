@@ -1,6 +1,6 @@
 # 오늘의 공시 가져오기: 저장소 Actions 탭에서 'Run workflow'를 누를 때만 실행 (예약 실행 없음)
 # 필요: 저장소 Settings → Secrets and variables → Actions 에 DART_API_KEY 등록
-name: 오늘의 공시 가져오기
+name: 오늘의 공시 가져오기 (공시 + 기업 보도자료)
 on:
   workflow_dispatch:
     inputs:
@@ -22,6 +22,10 @@ jobs:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           DATE: ${{ inputs.date }}
         run: python scripts/today_filings.py ${DATE:+--date "$DATE"}
+      - name: 기업 보도자료(뉴스룸 RSS) 붙이기
+        env:
+          DATE: ${{ inputs.date }}
+        run: python scripts/today_press.py ${DATE:+--date "$DATE"}
       - name: docs/today.json 올리기 (데모 페이지에 반영)
         run: |
           git config user.name "github-actions[bot]"
