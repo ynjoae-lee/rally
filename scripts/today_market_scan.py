@@ -32,11 +32,11 @@ import today_filings as tf             # noqa: E402  (문장 만들기·관심 �
 
 # (제목에 들어가는 말, 구분, 1차 점수)
 FORMS = [
-    ("회사합병결정", "지배구조", 5), ("회사분할결정", "지배구조", 5), ("주식교환ㆍ이전결정", "지배구조", 5),
-    ("최대주주변경", "지배구조", 5), ("공개매수", "지배구조", 5),
-    ("주권매매거래정지", "주의", 5), ("관리종목지정", "주의", 5), ("상장폐지", "주의", 5),
-    ("감자결정", "주의", 4), ("불성실공시법인지정", "주의", 3), ("회생절차", "주의", 5),
-    ("전환사채권발행결정", "자금조달", 2), ("유상증자결정", "자금조달", 3), ("무상증자결정", "주주환원", 2),
+    ("회사합병결정", "지배구조", 3), ("회사분할결정", "지배구조", 3), ("주식교환ㆍ이전결정", "지배구조", 3),
+    ("공개매수", "지배구조", 3), ("최대주주변경", "지배구조", 2),
+    ("주권매매거래정지", "주의", 2), ("관리종목지정", "주의", 2), ("상장폐지", "주의", 2),
+    ("감자결정", "주의", 2), ("불성실공시법인지정", "주의", 1), ("회생절차", "주의", 2),
+    ("전환사채권발행결정", "자금조달", 1), ("유상증자결정", "자금조달", 3), ("무상증자결정", "주주환원", 1),
     ("주식소각결정", "주주환원", 3), ("자기주식취득결정", "주주환원", 2), ("현금ㆍ현물배당결정", "주주환원", 1),
     ("단일판매ㆍ공급계약체결", "수주·계약", 3), ("신규시설투자", "투자", 3), ("타법인주식및출자증권취득결정", "투자", 3),
     ("영업(잠정)실적", "실적", 2), ("매출액또는손익구조", "실적", 2),
@@ -54,7 +54,7 @@ CAUTION_SENT = {   # 규칙이 없는 '조심해서 볼' 공시의 문장
 }
 AMOUNT_KEYS = ("계약금액_억원", "투자금액_억원", "취득금액_억원")
 RATIO_KEYS = ("매출액대비_%", "자기자본대비_%")
-TOP_N, FETCH_N = 4, 14
+TOP_N, FETCH_N, MAX_CAUTION = 4, 30, 1
 
 
 def form_of(title):
@@ -92,8 +92,8 @@ def score_facts(f):
     amt = next((f.get(k) for k in AMOUNT_KEYS if f.get(k)), None)
     if amt:
         s += max(0.0, math.log10(amt))             # 100억 2점, 1천억 3점, 1조 4점
-        if amt < 100:
-            s -= 2                                  # 너무 작은 거래는 아래로
+        if amt < 300:
+            s -= 3                                  # 300억 미만 거래는 아래로 (작은 회사 위주로 채워지지 않게)
     ratio = next((f.get(k) for k in RATIO_KEYS if f.get(k)), None)
     if ratio:
         s += 3 if ratio >= 30 else 2 if ratio >= 10 else 0
@@ -125,13 +125,13 @@ def main():
 
     import fetch_dart_docs
     seen, picked = set(), []
-    for c in cands[:FETCH_N * 2]:
+    for c in cands:
         x = c["x"]
         if x["corp_code"] in seen:
             continue
         m = ex.match(x["report_nm"])
         facts, rule_ok = {}, False
-        if m and sum(1 for p in picked) < FETCH_N:
+        if m and sum(1 for p in picked if p["방식"] == "규칙") < FETCH_N:
             try:
                 text, _ = fetch_dart_docs.fetch(key, x["rcept_no"])
                 time.sleep(0.3)
@@ -151,7 +151,16 @@ def main():
         picked.append(c)
         seen.add(x["corp_code"])
     picked.sort(key=lambda c: -c["score"])
-    top = picked[:TOP_N]
+    # '주의' 소식은 코스피만, 최대 1곳 (작은 회사의 거래정지·관리종목으로 코너가 채워지지 않게)
+    top, n_caution = [], 0
+    for c in picked:
+        if c["kind"] == "주의":
+            if c["x"]["시장"] != "코스피" or n_caution >= MAX_CAUTION:
+                continue
+            n_caution += 1
+        top.append(c)
+        if len(top) >= TOP_N:
+            break
 
     out = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {"기준일": a.date, "items": []}
     if out.get("기준일") != a.date:
@@ -161,7 +170,7 @@ def main():
                      "원문": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={c['x']['rcept_no']}"} for c in top]
     out["생성"] = datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M")
     OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
-    for c in picked[:10]:
+    for c in picked[:15]:
         print(f"  {c['score']:5.1f} [{c['kind']}/{c['방식']}] {c['x']['시장']} {c['문장']}")
     print(f"→ 상장사 뉴스 {len(top)}곳")
 
