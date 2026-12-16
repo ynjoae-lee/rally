@@ -29,6 +29,11 @@ jobs:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           DATE: ${{ inputs.date }}
         run: python scripts/today_filings.py ${DATE:+--date "$DATE"}
+      - name: 상장사 뉴스 (전 종목 공시에서 눈여겨볼 곳)
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          DATE: ${{ inputs.date }}
+        run: python scripts/today_market_scan.py ${DATE:+--date "$DATE"}
       - name: 기업 보도자료(뉴스룸 RSS) 붙이기
         env:
           DATE: ${{ inputs.date }}

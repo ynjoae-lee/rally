@@ -41,6 +41,7 @@ def main():
     mats.update({100 + i: x["문장"] for i, x in enumerate(src.get("보도자료", []))})
     mats.update({200 + i: x["문장"] + " " + x.get("본문", "") for i, x in enumerate(src.get("해외공시", []))})
     mats.update({300 + i: x["문장"] + " " + x.get("본문", "") for i, x in enumerate(src.get("정부자료", []))})
+    mats.update({400 + i: x["문장"] for i, x in enumerate(src.get("상장사", []))})
     all_nums = set().union(*(nums(t) for t in mats.values())) if mats else set()
     errs = []
     try:
