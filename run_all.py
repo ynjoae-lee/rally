@@ -89,7 +89,7 @@ CHECKS = [
     ("미국 장 ↔ 한국 거래일 연결",  "SELECT COUNT(*) FROM us_overnight", 510),
     ("짧은 콘텐츠(1인 기준)",       "SELECT COUNT(*) FROM short_items", 13),  # 12단계: 국고채 금리 추가
     ("대본 블록 (5일 × (4주제 × 14 + 2업종 × 7) + 금요일 특별편 6)", "SELECT COUNT(*) FROM script_blocks", 356),
-    ("원문에서 핵심값 뽑은 공시",    "SELECT COUNT(DISTINCT rcept_no) FROM filing_facts WHERE 방식 <> '규칙실패'", 257),
+    ("원문에서 핵심값 뽑은 공시",    "SELECT COUNT(DISTINCT rcept_no) FROM filing_facts WHERE 방식 <> '규칙실패'", 272),
 ]
 
 
