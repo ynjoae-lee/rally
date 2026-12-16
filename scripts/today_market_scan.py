@@ -152,13 +152,16 @@ def main():
         seen.add(x["corp_code"])
     picked.sort(key=lambda c: -c["score"])
     # '주의' 소식은 코스피만, 최대 1곳 (작은 회사의 거래정지·관리종목으로 코너가 채워지지 않게)
-    top, n_caution = [], 0
+    top, n_caution, n_kind = [], 0, {}
     for c in picked:
+        if n_kind.get(c["kind"], 0) >= 2:          # 같은 구분(예: 수주·계약)은 2곳까지 → 코너가 한 종류로 채워지지 않게
+            continue
         if c["kind"] == "주의":
             if c["x"]["시장"] != "코스피" or n_caution >= MAX_CAUTION:
                 continue
             n_caution += 1
         top.append(c)
+        n_kind[c["kind"]] = n_kind.get(c["kind"], 0) + 1
         if len(top) >= TOP_N:
             break
 
