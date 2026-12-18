@@ -94,6 +94,10 @@ def main():
             except Exception as e:      # 한 곳이 막혀도 나머지는 진행
                 log.append(f"{corp}: {u} 읽기 실패 ({e.__class__.__name__}: {e})")
         got.sort(key=lambda x: x["date"])
+        uniq = {}                       # 같은 글이 여러 피드(국문·카테고리)에 겹쳐 나오면 하나만
+        for x in got:
+            uniq.setdefault(x["title"], x)
+        got = list(uniq.values())
         for x in got[:MAX_PER_CORP]:
             lead = first_sentence(x["desc"])
             if lead and lead not in x["title"] and lead.endswith("."):

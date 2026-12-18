@@ -144,58 +144,6 @@ def gov(day, log):
     return out
 
 
-# 정책브리핑(korea.kr) 보도자료 RSS: 전 부처 보도자료. 대부분 공공누리 1유형(출처표시).
-KOREA_RSS = ["https://www.korea.kr/rss/pressrelease.xml"]
-ECON = ("경제", "수출", "수입", "무역", "관세", "물가", "금리", "투자", "산업", "고용", "일자리", "부동산", "주택", "반도체",
-        "자동차", "배터리", "이차전지", "에너지", "전력", "원전", "금융", "세제", "세금", "예산", "소비", "소상공인", "중소",
-        "벤처", "창업", "공급망", "환율", "외환", "증시", "자본시장", "기업", "AI", "인공지능", "조선", "방산", "철강", "석유", "가스")
-ECON_DEPT = ("재정경제부", "기획재정부", "기획예산처", "금융위원회", "산업통상부", "산업통상자원부", "국토교통부", "고용노동부",
-             "공정거래위원회", "중소벤처기업부", "과학기술정보통신부", "농림축산식품부", "해양수산부", "기후에너지환경부",
-             "국가데이터처", "통계청", "관세청", "국세청", "금융감독원", "한국은행")
-
-
-def tag(x, name):
-    m = re.search(rf"<{name}[^>]*>(.*?)</{name}>", x, re.S)
-    if not m:
-        return ""
-    v = m.group(1).strip()
-    v = re.sub(r"^<!\[CDATA\[(.*)\]\]>$", r"\1", v, flags=re.S)
-    return text_of(html.unescape(v), 3000)
-
-
-def gov_rss(day, log, seen):
-    from email.utils import parsedate_to_datetime
-    want = {day.isoformat(), (day - datetime.timedelta(days=1)).isoformat()}
-    cands = []
-    for url in KOREA_RSS:
-        try:
-            x = get(url)
-        except Exception as e:
-            log.append(f"정책브리핑 RSS: 읽기 실패 ({e})"); continue
-        items = re.findall(r"<item>(.*?)</item>", x, re.S)
-        log.append(f"정책브리핑 RSS: {len(items)}건 읽음")
-        for it in items:
-            title, link, desc = tag(it, "title"), tag(it, "link"), tag(it, "description")
-            dept = tag(it, "dc:creator") or tag(it, "author") or tag(it, "category")
-            try:
-                d = parsedate_to_datetime(tag(it, "pubDate")).astimezone(KST).date().isoformat()
-            except Exception:
-                d = ""
-            if d not in want or title in seen:
-                continue
-            text = f"{title} {desc}"
-            score = sum(1 for k in ECON if k in text) + (3 if any(k in (dept + text[:60]) for k in ECON_DEPT) else 0)
-            if score < 2:
-                continue
-            src = next((k for k in ECON_DEPT if k in dept), None) or next((k for k in ECON_DEPT if k in text[:200]), None) or "정부"
-            cands.append((score, {"기관": src, "제목": title, "문장": f"{src}{'이' if (ord(src[-1]) - 0xAC00) % 28 else '가'} '{title}' 보도자료를 냈습니다.",
-                                  "본문": desc[:2500], "원문": link, "출처": "정책브리핑 korea.kr (공공누리 1유형)"}))
-    cands.sort(key=lambda c: -c[0])
-    out = [c[1] for c in cands[:8]]
-    log.append(f"정책브리핑 경제 보도자료: {len(out)}건 고름 (후보 {len(cands)}건)")
-    return out
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", default=datetime.datetime.now(KST).date().isoformat())
@@ -207,7 +155,6 @@ def main():
         out = {"기준일": a.date, "오프닝": "", "items": [], "마무리": ""}
     out["해외공시"] = sec(day, log)
     out["정부자료"] = gov(day, log)
-    out["정부자료"] += gov_rss(day, log, {x["제목"] for x in out["정부자료"]})
     out["생성"] = datetime.datetime.now(KST).strftime("%Y-%m-%d %H:%M")
     OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print("\n".join(log))

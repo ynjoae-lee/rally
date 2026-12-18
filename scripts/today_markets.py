@@ -29,6 +29,16 @@ UA = "Mozilla/5.0 (rally portfolio; github.com/ynjoae-lee/rally)"
 
 FRED = [("NASDAQCOM", "나스닥 종합지수", "지수"), ("SP500", "S&P500 지수", "지수"), ("DJIA", "다우존스 지수", "지수"),
         ("DGS10", "미국 국채 10년물 금리", "금리"), ("DCOILWTICO", "WTI 국제유가", "유가"), ("VIXCLS", "변동성지수(VIX)", "지수")]
+US_INDEX = [("^IXIC", "나스닥 종합지수", "지수"), ("^GSPC", "S&P500 지수", "지수"), ("^DJI", "다우존스 지수", "지수"),
+            ("^TNX", "미국 국채 10년물 금리", "금리"), ("CL=F", "WTI 국제유가", "유가"), ("^VIX", "변동성지수(VIX)", "지수"),
+            ("^SOX", "필라델피아 반도체지수", "지수")]
+KR_INDEX = [("^KS11", "코스피"), ("^KQ11", "코스닥")]
+KR_STOCKS = [("005930", "삼성전자"), ("000660", "SK하이닉스"), ("005380", "현대차"), ("373220", "LG에너지솔루션"),
+             ("207940", "삼성바이오로직스"), ("000270", "기아"), ("012450", "한화에어로스페이스"), ("329180", "HD현대중공업"),
+             ("034020", "두산에너빌리티"), ("105560", "KB금융"), ("055550", "신한지주"), ("068270", "셀트리온"),
+             ("035420", "NAVER"), ("035720", "카카오"), ("028260", "삼성물산"), ("005490", "POSCO홀딩스"),
+             ("006400", "삼성SDI"), ("051910", "LG화학"), ("012330", "현대모비스"), ("009150", "삼성전기"),
+             ("011070", "LG이노텍"), ("015760", "한국전력"), ("010130", "고려아연"), ("042660", "한화오션")]
 US_STOCKS = [("NVDA", "엔비디아"), ("TSLA", "테슬라"), ("AAPL", "애플"), ("GOOGL", "알파벳(구글)"),
              ("MSFT", "마이크로소프트"), ("AMZN", "아마존"), ("META", "메타"), ("AVGO", "브로드컴"), ("MU", "마이크론")]
 FX = [("KRW=X", "원/달러 환율")]
@@ -99,6 +109,78 @@ def yahoo(sym, day):
     pts = [(datetime.datetime.fromtimestamp(t, datetime.timezone(datetime.timedelta(seconds=r["meta"].get("gmtoffset", 0)))).date(), c)
            for t, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]) if c is not None]
     return [(d.isoformat(), c) for d, c in pts if d < day]
+
+
+def series_sentence(name, kind, pts, where="(미국)"):
+    (d0, v0), (d1, v1) = pts[-2], pts[-1]
+    if kind == "금리":
+        bp = round((v1 - v0) * 100)
+        return f"{name}는 {md(d1)}{where} {v1:.2f}%로, 전 거래일보다 {abs(bp)}bp {'올랐습니다' if bp > 0 else '내렸습니다' if bp < 0 else '그대로였습니다'}.", bp
+    p = (v1 / v0 - 1) * 100
+    unit = "달러" if kind == "유가" else ""
+    s = f"{josa(name)} {md(d1)}{where} {v1:,.2f}{unit}로 마감해, 전 거래일보다 {updown(p)}."
+    if len(pts) >= 6:
+        s += f" 5거래일 전과 비교하면 {updown((v1 / pts[-6][1] - 1) * 100)}."
+    return s, round(p, 2)
+
+
+def us_index(day, log):
+    out = []
+    for sym, name, kind in US_INDEX:
+        try:
+            pts = yahoo(sym, day)
+            time.sleep(0.4)
+        except Exception as e:
+            log.append(f"미국 지수 {sym}: 실패 ({e})"); continue
+        if len(pts) < 2:
+            continue
+        s, chg = series_sentence(name, kind, pts)
+        out.append({"구분": kind, "이름": name, "날짜": pts[-1][0], "값": round(pts[-1][1], 2), "변화": chg, "문장": s,
+                    "원문": f"https://finance.yahoo.com/quote/{urllib.parse.quote(sym)}", "출처": "Yahoo Finance"})
+    log.append(f"미국 지수(Yahoo): {len(out)}개")
+    return out
+
+
+def korea_yahoo(day, log):
+    """공공데이터포털 키가 없을 때: Yahoo의 코스피·코스닥 지수와 주요 대형주 종가 (시가총액·거래대금은 없음)"""
+    out, rows = [], []
+    for sym, name in KR_INDEX:
+        try:
+            pts = yahoo(sym, day); time.sleep(0.4)
+        except Exception as e:
+            log.append(f"국내 지수 {sym}: 실패 ({e})"); continue
+        if len(pts) >= 2:
+            s, chg = series_sentence(f"{name} 지수", "지수", pts, "")
+            out.append({"구분": "지수", "이름": name, "날짜": pts[-1][0], "값": round(pts[-1][1], 2), "변화": chg, "문장": s,
+                        "원문": f"https://finance.yahoo.com/quote/{urllib.parse.quote(sym)}", "출처": "Yahoo Finance"})
+    for code, name in KR_STOCKS:
+        try:
+            pts = yahoo(f"{code}.KS", day); time.sleep(0.4)
+        except Exception as e:
+            log.append(f"국내 종목 {code}: 실패 ({e})"); continue
+        if len(pts) >= 2:
+            p = (pts[-1][1] / pts[-2][1] - 1) * 100
+            w = (pts[-1][1] / pts[-6][1] - 1) * 100 if len(pts) >= 6 else None
+            rows.append({"이름": name, "코드": code, "날짜": pts[-1][0], "종가": pts[-1][1], "등락률": p, "5일": w})
+    for r in rows:
+        kind = "관심종목" if r["코드"] in WATCH_KR else "대형주"
+        s = f"{josa(r['이름'])} {md(r['날짜'])} {won(r['종가'])}에 마감해, 전 거래일보다 {updown(r['등락률'])}."
+        if r["5일"] is not None:
+            s += f" 5거래일 전과 비교하면 {updown(r['5일'])}."
+        out.append({"구분": kind, "이름": r["이름"], "날짜": r["날짜"], "값": r["종가"], "변화": round(r["등락률"], 2), "문장": s,
+                    "원문": f"https://finance.yahoo.com/quote/{r['코드']}.KS", "출처": "Yahoo Finance"})
+    if rows:
+        up = sorted([r for r in rows if r["등락률"] > 0], key=lambda r: -r["등락률"])[:5]
+        dn = sorted([r for r in rows if r["등락률"] < 0], key=lambda r: r["등락률"])[:5]
+        s = f"주요 대형주 {len(rows)}곳 가운데 {sum(1 for r in rows if r['등락률'] > 0)}곳이 올랐습니다."
+        if up:
+            s += " 많이 오른 곳은 " + ", ".join(f"{r['이름']} {r['등락률']:+.2f}%" for r in up) + "입니다."
+        if dn:
+            s += " 많이 내린 곳은 " + ", ".join(f"{r['이름']} {r['등락률']:+.2f}%" for r in dn) + "입니다."
+        out.append({"구분": "대형주요약", "이름": "주요 대형주", "날짜": rows[0]["날짜"], "값": None, "변화": None, "문장": s,
+                    "원문": "https://finance.yahoo.com/quote/%5EKS11", "출처": "Yahoo Finance"})
+    log.append(f"국내 시세(Yahoo): {len(out)}개")
+    return out
 
 
 def us_stocks(day, log):
@@ -231,8 +313,11 @@ def main():
     out = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {"기준일": a.date, "items": []}
     if out.get("기준일") != a.date:
         out = {"기준일": a.date, "오프닝": "", "items": [], "마무리": ""}
-    out["미국시장"] = fred(day, log) + us_stocks(day, log)
+    idx = us_index(day, log)
+    out["미국시장"] = (idx if len(idx) >= 3 else fred(day, log)) + us_stocks(day, log)
     kr, caps = korea(day, log)
+    if not kr:
+        kr = korea_yahoo(day, log)
     out["국내시장"] = kr
     for x in out.get("상장사", []):                           # 상장사 뉴스에 시가총액 붙이기 (규모 감각용)
         c = caps.get(x["회사"])
