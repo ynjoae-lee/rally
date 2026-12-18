@@ -127,7 +127,7 @@ const st = {d: DATA.dates.length - 1, sel: new Set(CODES), min: 30, liked: new M
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const mmss = s => `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`;
-const CORNER_NM = {1:"오프닝",2:"깊게 보는 주제",3:"미국 시장",4:"국내 시장 정리",5:"상장사 뉴스",6:"관심 기업",7:"가벼운 꼭지",8:"오늘 정리"};
+const CORNER_NM = {1:"오프닝",2:"깊게 보는 주제",3:"미국 시장",4:"국내 시장 정리",5:"상장사 뉴스",6:"관심 기업",7:"정책·가벼운 꼭지",8:"오늘 정리"};
 const nm = t => t.startsWith("CORNER_") ? CORNER_NM[t.slice(7)] : t === "MARKET" ? "시장 브리핑" : t === "GENERAL" ? "일반 경제 브리핑" : t.startsWith("SECTOR_") ? t.slice(7) + " 업종" : t === "WEEKLY" ? "금요일 특별편 · 이번 주 업종 성적표" : DATA.names[t];
 
 /* sql/21_schedule_topics.sql과 같은 규칙. 숫자와 우선순위는 설정 표(brief_params, brief_stages)에서 */
@@ -347,7 +347,8 @@ function startTalk(){
   const day = DATA.dates[st.d];
   const friday = plan && plan.picked.length && plan.picked[0].topic === "WEEKLY";
   const nf = day.today ? plan.picked.filter(b => b.topic in DATA.names).length : 0;
-  say(day.today ? (nf ? `좋은 아침입니다. 도착까지 ${st.min}분, ${day.mdK} 나온 관심 기업 공시와 보도자료 ${nf}건부터 전해드리겠습니다.` : `좋은 아침입니다. 도착까지 ${st.min}분, ${day.mdK}에는 관심 기업 공시나 보도자료가 없었습니다.`)
+  const corners = day.today && plan.picked.some(b => b.topic.startsWith("CORNER_"));
+  say(corners ? `좋은 아침입니다. 도착까지 ${st.min}분, ${day.mdK} 출근길 브리핑을 시작하겠습니다.` : day.today ? (nf ? `좋은 아침입니다. 도착까지 ${st.min}분, ${day.mdK} 나온 관심 기업 공시와 보도자료 ${nf}건부터 전해드리겠습니다.` : `좋은 아침입니다. 도착까지 ${st.min}분, ${day.mdK}에는 관심 기업 공시나 보도자료가 없었습니다.`)
   : friday ? `좋은 아침입니다. 도착까지 ${st.min}분, 오늘은 이번 주 업종 성적표부터 살펴보고 ${names} 소식으로 넘어가겠습니다.`
              : `좋은 아침입니다. 도착까지 ${st.min}분, ${names} 소식부터 전해드리겠습니다.`, next);
 }
@@ -397,9 +398,10 @@ function putToday(t, brief){
       for (const n of b.sources || []) if (src[n] && !(links[k] ||= []).some(l => l.u === src[n].u)) links[k].push(src[n]);
     }
   }
-  const d = new Date(t.기준일 + "T00:00:00+09:00"), md = `${d.getMonth()+1}/${d.getDate()}`;
-  const day = {base:t.기준일, label:`오늘 · ${md}(${WD[d.getDay()]}) 공시`, today:true, fluc:{}, topics, links,
-               made:t.생성, mdK:`${d.getMonth()+1}월 ${d.getDate()}일`, n:(t.items || []).length + (t.보도자료 || []).length + (t.해외공시 || []).length + (t.정부자료 || []).length + (t.상장사 || []).length + (t.미국시장 || []).length + (t.국내시장 || []).length, ai:!!ai};
+  const [yy, mm, dd] = t.기준일.split("-").map(Number), md = `${mm}/${dd}`;   // 보는 사람의 시간대와 상관없이 기준일 그대로
+  const d = {getDay: () => new Date(Date.UTC(yy, mm-1, dd)).getUTCDay()};
+  const day = {base:t.기준일, label:`오늘 · ${md}(${WD[d.getDay()]}) 브리핑`, today:true, fluc:{}, topics, links,
+               made:t.생성, mdK:`${mm}월 ${dd}일`, n:(t.items || []).length + (t.보도자료 || []).length + (t.해외공시 || []).length + (t.정부자료 || []).length + (t.상장사 || []).length + (t.미국시장 || []).length + (t.국내시장 || []).length, ai:!!ai};
   const k = DATA.dates.findIndex(x => x.today);
   if (k >= 0) DATA.dates[k] = day; else DATA.dates.push(day);
   $("days").innerHTML = DATA.dates.map((d,i) => `<button type="button" class="chip day" data-d="${i}" aria-pressed="false">${esc(d.label)}</button>`).join("");
