@@ -51,11 +51,14 @@ def main():
         assert blocks, "블록 없음"
     except Exception as e:
         errs.append(f"형식 오류: {e}"); blocks = []
+    if blocks and all(isinstance(x.get("corner"), int) for x in blocks):   # 코너 순서로 (같은 코너 안은 쓴 순서)
+        blocks = sorted(blocks, key=lambda x: x["corner"]); b["blocks"] = blocks
     bad = set()
     for k, x in enumerate(blocks):
         t, tag = x.get("text", ""), f"#{k} {x.get('topic')} {x.get('title')}"
         e = []
         if x.get("topic") not in TOPICS: e.append("topic 값이 이상함")
+        if "corner" in x and x["corner"] not in range(1, 9): e.append("corner 값이 이상함")
         if not 60 <= len(t) <= 220: e.append(f"길이 {len(t)}자")
         if not x.get("sources") or any(s not in mats for s in x["sources"]): e.append(f"근거 번호 이상 {x.get('sources')}")
         if any(w in t for w in BANNED): e.append("금지 표현")
@@ -75,6 +78,7 @@ def main():
     if errs:
         print("검수 실패 → 대본 버리고 규칙 문장 사용"); print("\n".join("  " + e for e in errs))
         OUT.unlink(); return 0
+    OUT.write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"검수 통과: 블록 {len(blocks)}개")
     return 0
 

@@ -127,7 +127,8 @@ const st = {d: DATA.dates.length - 1, sel: new Set(CODES), min: 20, liked: new M
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const mmss = s => `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`;
-const nm = t => t === "MARKET" ? "시장 브리핑" : t === "GENERAL" ? "일반 경제 브리핑" : t.startsWith("SECTOR_") ? t.slice(7) + " 업종" : t === "WEEKLY" ? "금요일 특별편 · 이번 주 업종 성적표" : DATA.names[t];
+const CORNER_NM = {1:"오프닝",2:"깊게 보는 주제",3:"미국 시장",4:"국내 시장 정리",5:"상장사 뉴스",6:"관심 기업",7:"가벼운 꼭지",8:"오늘 정리"};
+const nm = t => t.startsWith("CORNER_") ? CORNER_NM[t.slice(7)] : t === "MARKET" ? "시장 브리핑" : t === "GENERAL" ? "일반 경제 브리핑" : t.startsWith("SECTOR_") ? t.slice(7) + " 업종" : t === "WEEKLY" ? "금요일 특별편 · 이번 주 업종 성적표" : DATA.names[t];
 
 /* sql/21_schedule_topics.sql과 같은 규칙. 숫자와 우선순위는 설정 표(brief_params, brief_stages)에서 */
 const CFG = DATA.cfg;
@@ -142,6 +143,8 @@ function schedule(day, sel, min, skip = new Set()){
   const add = (topic, group, list) => (list || []).slice(0, CFG.주제_최대블록).forEach((b,k) => { if (!skip.has(`${topic}|${k+1}`)) blocks.push({topic, group, seq:k+1, title:b[0], text:b[1]}); });
   for (const f of firms) add(f.c, f.my ? "관심" : "다른", day.topics[f.c]);
   add("MARKET", "시장", day.topics.MARKET);
+  // 오늘 대본이 8코너 구성이면 코너 순서 그대로 (시장 단계로 편성, 코너마다 최대 블록 수 적용)
+  for (const c of Object.keys(day.topics).filter(k => k.startsWith("CORNER_")).sort()){ rank[c] = 40 + Number(c.slice(7)); add(c, "시장", day.topics[c]); }
   if (day.topics.WEEKLY) add("WEEKLY", "특별", day.topics.WEEKLY);   // 금요일 특별편: 맨 앞
   // 업종 주제: 관심 종목이 속한 업종만 (sql/22 sector_map). 순서는 그 업종 관심 종목 중 가장 높은 순위
   for (const [s, codes] of Object.entries(DATA.sectors)){
@@ -190,7 +193,7 @@ $("chips").innerHTML = CODES.map(c => `<button type="button" class="chip" data-c
 $("pre").innerHTML = PRESETS.map(m => `<button type="button" data-p="${m}" aria-pressed="false">${m}분</button>`).join("");
 
 let plan = null, queue = [];
-const colorOf = t => t === "MARKET" ? "var(--mk)" : t === "GENERAL" ? "var(--gn)" : t.startsWith("SECTOR_") || t === "WEEKLY" ? "var(--sc)" : st.sel.has(t) ? "var(--my)" : "var(--ot)";
+const colorOf = t => t === "MARKET" || t.startsWith("CORNER_") ? "var(--mk)" : t === "GENERAL" ? "var(--gn)" : t.startsWith("SECTOR_") || t === "WEEKLY" ? "var(--sc)" : st.sel.has(t) ? "var(--my)" : "var(--ot)";
 
 function render(){
   stopTalk();
@@ -228,7 +231,7 @@ function render(){
         tt += CFG.블록_초; return r;
       }).join("");
     }
-    return `<section class="topic" style="--k:${colorOf(g.topic)}"><div class="th"><h3>${esc(nm(g.topic))}</h3><span>${mmss(start)}부터 · ${mmss(dur(g))}${g.topic !== "GENERAL" && g.topic !== "MARKET" && !g.topic.startsWith("SECTOR_") && g.topic !== "WEEKLY" && !st.sel.has(g.topic) ? " · 관심 종목 외" : ""}</span></div><ol class="q">${rows}</ol></section>`;
+    return `<section class="topic" style="--k:${colorOf(g.topic)}"><div class="th"><h3>${esc(nm(g.topic))}</h3><span>${mmss(start)}부터 · ${mmss(dur(g))}${g.topic !== "GENERAL" && g.topic !== "MARKET" && !g.topic.startsWith("SECTOR_") && !g.topic.startsWith("CORNER_") && g.topic !== "WEEKLY" && !st.sel.has(g.topic) ? " · 관심 종목 외" : ""}</span></div><ol class="q">${rows}</ol></section>`;
   }).join("");
   renderCard();
 }
@@ -378,7 +381,19 @@ function putToday(t, brief){
   const ai = brief && brief.기준일 === t.기준일 && (brief.blocks || []).length;
   if (ai){
     for (const k of Object.keys(topics)) delete topics[k];
-    for (const b of brief.blocks) (topics[b.topic] ||= []).push([b.title, b.text]);
+    // 근거 번호 → 원문 링크 (공시 0+, 보도자료 100+, 해외공시 200+, 정부자료 300+, 상장사 400+)
+    const src = {};
+    (t.items || []).forEach((x,i) => src[i] = {p:"DART", t:`${x.회사} ${x.공시}`, u:x.원문});
+    (t.보도자료 || []).forEach((x,i) => src[100+i] = {p:x.출처, t:x.제목, u:x.원문});
+    (t.해외공시 || []).forEach((x,i) => src[200+i] = {p:x.출처, t:`${x.회사} ${x.양식}`, u:x.원문});
+    (t.정부자료 || []).forEach((x,i) => src[300+i] = {p:x.출처, t:x.제목, u:x.원문});
+    (t.상장사 || []).forEach((x,i) => src[400+i] = {p:"DART", t:`${x.회사} ${x.공시}`, u:x.원문});
+    for (const k of Object.keys(links)) delete links[k];
+    for (const b of brief.blocks){
+      const k = b.corner ? `CORNER_${b.corner}` : b.topic;
+      (topics[k] ||= []).push([b.title, b.text]);
+      for (const n of b.sources || []) if (src[n] && !(links[k] ||= []).some(l => l.u === src[n].u)) links[k].push(src[n]);
+    }
   }
   const d = new Date(t.기준일 + "T00:00:00+09:00"), md = `${d.getMonth()+1}/${d.getDate()}`;
   const day = {base:t.기준일, label:`오늘 · ${md}(${WD[d.getDay()]}) 공시`, today:true, fluc:{}, topics, links,
